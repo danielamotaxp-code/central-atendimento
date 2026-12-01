@@ -65,7 +65,7 @@
       if (!silencioso) {
         usos = G('usos', {}); opcOff = G('opc', {}); semSaud = new Set(G('semsaud', []));
         try { valores = JSON.parse(sessionStorage.getItem('plat:' + CFG.id + ':valores') || '{}') || {}; } catch (e) { valores = {}; }
-        var p = prefs().empresa || G('empresa', 'wegen'); empresa = D.empresas[p] ? p : Object.keys(D.empresas)[0];
+        var p = prefs().empresa || G('empresa', 'wegen'); empresa = empresasDoLado().indexOf(p) >= 0 ? p : empresasDoLado()[0];
       }
       desenhar();
     } catch (e) { $('#ca-etapas').innerHTML = '<div class="ca-vazio">Não foi possível carregar as mensagens: ' + esc(e.message) + '</div>'; }
@@ -105,6 +105,13 @@
   var RE_SAUD = /^(ol[aá]|oi|eii?|bom dia|boa tarde|boa noite|prezad[oa]s?|tudo bem|\{saudacao\})(?=[\s,!.?:]|$)|tudo bem\s*[?!.]*\s*$/i;
   var RE_FECHO = /^(qualquer d[uú]vida|estamos [àa] disposi|estou [àa] disposi|fico [àa] disposi|ficamos [àa] disposi|permanecemos [àa] disposi|atenciosamente|att\b|abra[çc]os|obrigad[oa]\s*[!.]*$|\*?(financeiro|jur[ií]dico|equipe)\b)/i;
   var RE_OPC = /^\{opcional:([^}]+)\}\s*/;
+  // empresas do lado escolhido na abertura (WeGen e SmartBen | WattWise); sem lado = todas
+  function empresasDoLado() {
+    var e = ctx && ctx.espaco ? ctx.espaco() : null, ks = Object.keys(D.empresas);
+    if (!e) return ks;
+    var f = ks.filter(function (k) { return e.marcas.indexOf(k) >= 0; });
+    return f.length ? f : ks;
+  }
   function emp(k) { return D.empresas[k || empresa] || { nome: k, abertura: '', fecho: '', assinatura: '' }; }
   function nomeEmp(k) { return emp(k).nome || k; }
   function atendente() { return (prefs().atendente || '').trim() || ctx.usuario.nome; }
@@ -151,8 +158,9 @@
     document.documentElement.style.setProperty('--cor', (marca && marca.cor) || ctx.cfg.cor);
     $('#ca-banner').innerHTML = Plataforma.banner(empresa);
     ctx.marca([empresa]);
-    $('#ca-empresas').hidden = Object.keys(D.empresas).length < 2; $('#ca-empfixa').hidden = $('#ca-empresas').hidden;
-    $('#ca-empresas').innerHTML = Object.keys(D.empresas).map(function (k) { return '<button type="button" data-emp="' + k + '" aria-pressed="' + (k === empresa) + '">' + esc(nomeEmp(k)) + '</button>'; }).join('');
+    if (empresasDoLado().indexOf(empresa) < 0) empresa = empresasDoLado()[0];
+    $('#ca-empresas').hidden = empresasDoLado().length < 2; $('#ca-empfixa').hidden = $('#ca-empresas').hidden;
+    $('#ca-empresas').innerHTML = empresasDoLado().map(function (k) { return '<button type="button" data-emp="' + k + '" aria-pressed="' + (k === empresa) + '">' + esc(nomeEmp(k)) + '</button>'; }).join('');
     var sel = $('#ca-saudsel'); sel.value = saudPref(); var h = new Date().getHours(); sel.options[0].textContent = 'Automática (' + (h < 12 ? 'bom dia' : h < 18 ? 'boa tarde' : 'boa noite') + ')';
     desenharNav(); desenharTop(); desenharLista(); desenharCampos();
     $('#ca-rodape').textContent = D.atualizadoEm ? 'Mensagens atualizadas em ' + D.atualizadoEm.split('-').reverse().join('/') + '. O que você salvar aqui vale na hora para toda a equipe.' : '';

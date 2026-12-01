@@ -598,3 +598,43 @@ html.escuro .p-faixa.info { background: #1a2a40; color: #cfe0f7; border-color: #
 html.escuro .p-faixa .p-atualizar { background: #e6ebf0; border-color: #e6ebf0; color: #12161b; }
 html.escuro .p-cartao { border-color: #2e3843; }
 html.escuro .p-cartao:hover { border-color: #8693a1; }
+
+/* ===== escolha do lado: WeGen e SmartBen  |  WattWise (01/12/2026) ===== */
+.p-espaco { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 24px; overflow: auto; isolation: isolate; color: #f2f6fc; background: #081631; }
+.p-espaco::before { content: ""; position: absolute; inset: 0; z-index: -2;
+  background: radial-gradient(40% 50% at 80% 10%, rgba(255, 214, 120, .2) 0%, rgba(255, 214, 120, 0) 60%), radial-gradient(70% 80% at 60% 40%, #1d4384 0%, #0e2550 45%, #081631 80%); }
+.p-espaco .p-palco { opacity: .55; }
+.p-espaco-caixa { width: min(880px, 100%); display: grid; gap: 18px; text-align: center; }
+.p-espaco-oi { margin: 0; color: #f7c74d; font-weight: 600; }
+.p-espaco h1 { margin: 0 0 6px; font-size: clamp(1.6rem, 3.4vw, 2.4rem); line-height: 1.15; letter-spacing: -.01em; }
+.p-espaco-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.p-espaco-op { position: relative; display: grid; gap: 14px; align-content: start; text-align: left; padding: 26px 24px 22px; border-radius: 18px; cursor: pointer;
+  background: rgba(255, 255, 255, .96); color: #0c1f45; border: 2px solid transparent; box-shadow: 0 20px 50px rgba(0, 0, 0, .35); font: inherit;
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+.p-espaco-op::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; border-radius: 18px 18px 0 0; background: linear-gradient(90deg, var(--m1), var(--m2)); }
+.p-espaco-op:hover, .p-espaco-op:focus-visible { transform: translateY(-3px); border-color: var(--m1); box-shadow: 0 26px 60px rgba(0, 0, 0, .45); outline: none; }
+.p-espaco-op:focus-visible { outline: 3px solid #f7c74d; outline-offset: 3px; }
+.p-espaco-marcas { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: clamp(1.4rem, 2.6vw, 1.9rem); line-height: 1.1; }
+.p-espaco-marcas b { color: var(--m); font-weight: 800; }
+.p-espaco-marcas i { font-style: normal; color: #8a97a6; font-weight: 400; }
+.p-espaco-pags { color: #3f5468; font-size: .95rem; line-height: 1.45; }
+.p-espaco-op small { justify-self: start; padding: 3px 10px; border-radius: 99px; background: #eef3fa; color: #1d4f9a; font-size: .78rem; font-weight: 700; }
+.p-espaco-dica { margin: 4px 0 0; color: rgba(235, 242, 252, .75); font-size: .92rem; }
+.p-espaco-fechar { justify-self: center; color: #f7c74d !important; }
+.p-espaco-atual { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 9px 11px; border-radius: 10px; border: 1px solid #2a3440;
+  background: rgba(255, 255, 255, .04); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.p-espaco-atual:hover, .p-espaco-atual:focus-visible { border-color: #f7c74d; background: rgba(247, 199, 77, .08); outline: none; }
+.p-espaco-atual > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
+.p-espaco-atual small { color: #8a97a6; font-size: .72rem; }
+.p-espaco-atual strong { font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-espaco-atual em { font-style: normal; font-size: .78rem; font-weight: 700; color: #f7c74d; }
+.p-espaco-pontos { display: flex; }
+.p-espaco-pontos i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #151b22; }
+.p-espaco-pontos i + i { margin-left: -5px; }
+@media (prefers-reduced-motion: reduce) { .p-espaco-op { transition: none; } .p-espaco-op:hover { transform: none; } }
+/* menu lateral claro (padrão): o botão do lado acompanha */
+html:not(.escuro) .p-espaco-atual { border-color: #d7dee8; background: #f6f8fb; color: #0c1f45; }
+html:not(.escuro) .p-espaco-atual:hover, html:not(.escuro) .p-espaco-atual:focus-visible { border-color: #1d4f9a; background: #eef3fa; }
+html:not(.escuro) .p-espaco-atual small { color: #5b6b7d; }
+html:not(.escuro) .p-espaco-atual em { color: #1d4f9a; }
+html:not(.escuro) .p-espaco-pontos i { border-color: #f6f8fb; }

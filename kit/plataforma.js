@@ -418,7 +418,7 @@
         '<label class="p-campo p-check"><input type="checkbox" id="p-login-lembrar"> Manter conectado neste computador</label>' +
         '<button class="btn btn-primario" type="submit" id="p-login-btn">Entrar</button><p class="p-erro" id="p-login-erro" role="alert"></p></form>' + (cfg.marcasLogin ? faixaLogin() : '') + '</section>' +
       '<section class="p-login" id="p-tela-config" hidden></section>' +
-      (modoPortal ? '<div id="p-tela-app" class="p-portal" hidden><aside class="p-lateral" id="p-lateral"><div class="p-lateral-topo">' + marcaHTML() + '</div><nav class="p-menu" id="p-menu" aria-label="Páginas"></nav>' +
+      (modoPortal ? '<div id="p-tela-app" class="p-portal" hidden><aside class="p-lateral" id="p-lateral"><div class="p-lateral-topo">' + marcaHTML() + (cfg.espacos ? '<button type="button" class="p-espaco-atual" id="p-espaco-btn" hidden></button>' : '') + '</div><nav class="p-menu" id="p-menu" aria-label="Páginas"></nav>' +
         '<div class="p-lateral-pe"><div class="p-eu"><span class="p-avatar" id="p-avatar" aria-hidden="true"></span><span class="p-nome" id="p-nome"></span></div><button class="btn-link" id="p-btn-conta">Minha conta</button><button class="btn-link" id="p-btn-admin" hidden>Administração</button><a class="btn-link" href="#ajuda" data-mod="ajuda">Ajuda</a><button class="btn-link" id="p-btn-sair">Sair</button>' +
         '<p class="p-versao">' + esc(cfg.rodape || '') + '</p></div></aside>' +
         '<div class="p-veu-menu" id="p-veu-menu" hidden></div><main class="p-principal"><header class="p-mod-topo" id="p-mod-topo"><button class="btn btn-peq p-menu-btn" id="p-menu-btn" type="button" aria-label="Abrir menu">☰</button><div class="p-mod-titulo" id="p-mod-titulo"></div><div class="p-mod-acoes" id="p-mod-acoes"></div></header>' +
@@ -546,6 +546,7 @@
       try { Object.keys(localStorage).filter(function (k) { return k.indexOf('plat_google_') === 0; }).forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* nada */ }
       if (modoModulo) return PAI.sair();
       guarda.apagar('sessao', 'sessao'); guarda.apagar('sessao', 'local'); sessao = null;
+      espaco = null; ouvintesEspaco = []; try { sessionStorage.removeItem('plat_espaco'); } catch (e) { /* nada */ } var ve = $('#p-espaco'); if (ve) ve.remove();
       (cfg.limparAoSair || []).forEach(function (k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (e) { /* nada */ } });
       if (modoPortal) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* nada */ } Object.keys(abertos).forEach(function (k) { abertos[k].remove(); delete abertos[k]; }); apis = {}; ouvintesTema = []; delete window.PlataformaAtual; var hi = $('#p-inicio'); if (hi) hi.remove(); }
       document.documentElement.style.setProperty('--cor', cfg.cor);
@@ -612,7 +613,9 @@
       abrirConta: function () { abrirConta(); }, abrirAdmin: function () { abrirAdmin(); },
       irPara: function (aba) { escolherAba(aba); },
       /** Página dentro do portal: muda as cores do topo para a(s) empresa(s) em uso. */
-      marca: function (chaves) { if (modoModulo && PAI.marca) PAI.marca(cfg.moduloId, chaves); }
+      marca: function (chaves) { if (modoModulo && PAI.marca) PAI.marca(cfg.moduloId, chaves); },
+      /** Lado escolhido na abertura ({ id, nome, marcas }) ou null se a plataforma não separa. */
+      espaco: function () { return modoModulo && PAI.espaco ? PAI.espaco() : null; }
     };
 
     async function entrar() {
@@ -642,7 +645,12 @@
     }
 
     /* ======== portal: menu lateral com as páginas ======== */
-    var abertos = {}, apis = {}, ouvintesTema = [], atual = null;
+    var abertos = {}, apis = {}, ouvintesTema = [], ouvintesEspaco = [], atual = null, espaco = null;
+    // Lados da plataforma (pedido da Daniela, 01/12/2026): WeGen e SmartBen de um lado, WattWise do outro.
+    function espacoPorId(id) { return (cfg.espacos || []).find(function (e) { return e.id === id; }) || null; }
+    function noEspaco(m) { return !espaco || (m.marcas || []).some(function (k) { return espaco.marcas.indexOf(k) >= 0; }); }
+    function marcasNoLado(m) { var ks = (m.marcas || []).filter(function (k) { return !espaco || espaco.marcas.indexOf(k) >= 0; }); return ks.length ? ks : m.marcas; }
+    function espacosDe(m) { return (cfg.espacos || []).filter(function (e) { return (m.marcas || []).some(function (k) { return e.marcas.indexOf(k) >= 0; }); }); }
     function permitido(m) {
       if (ehAdmin()) return true;
       var u = cofre && cofre.usuarios[sessao.login];
@@ -652,7 +660,6 @@
     }
     function corDe(m) { var k = (m.marcas || [])[0]; return (MARCAS[k] && MARCAS[k].cor) || cfg.cor; }
     function montarPortal() {
-      var visiveis = cfg.modulos.filter(permitido);
       window.PlataformaAtual = {
         get usuario() { return { login: sessao.login, nome: sessao.nome, papel: sessao.papel }; },
         get token() { return sessao.token; },
@@ -661,16 +668,72 @@
         aoTema: function (fn) { ouvintesTema.push(fn); },
         marca: function (id, chaves) { var m = cfg.modulos.find(function (x) { return x.id === id; }); if (m) { m.marcasAtuais = chaves; if (atual === id) topoModulo(m); } },
         registrarModulo: function (id, api) { apis[id] = api; if (atual === id) acoesModulo(); },
-        aviso: aviso, sair: sair, irPara: function (id) { location.hash = id; }
+        aviso: aviso, sair: sair, irPara: function (id) { location.hash = id; },
+        espaco: function () { return espaco ? { id: espaco.id, nome: espaco.nome, marcas: espaco.marcas.slice() } : null; },
+        aoEspaco: function (fn) { ouvintesEspaco.push(fn); }
       };
-      $('#p-menu').innerHTML = '<a href="#inicio" data-mod="inicio" class="p-menu-item"><span class="p-ponto" style="background:var(--texto-3)"></span>Início</a>' +
-        visiveis.map(function (m) {
-          return '<a href="#' + esc(m.id) + '" data-mod="' + esc(m.id) + '" class="p-menu-item"><span class="p-ponto" style="background:' + (m.marcas.length > 1 ? 'linear-gradient(135deg,' + m.marcas.map(function (k) { return MARCAS[k].cor; }).join(',') + ')' : corDe(m)) + '"></span><span>' + esc(m.nome) + '<small>' + esc(nomesMarcas(m.marcas)) + '</small></span></a>';
-        }).join('');
       $('#p-menu-btn').onclick = function () { document.documentElement.classList.toggle('p-menu-aberto'); };
       $('#p-veu-menu').onclick = function () { document.documentElement.classList.remove('p-menu-aberto'); };
       window.addEventListener('hashchange', rota);
+      if (!cfg.espacos) { desenharMenu(); return rota(); }
+      $('#p-espaco-btn').onclick = function () { escolherEspaco(true); };
+      // link direto para uma página (ex.: "Abrir ouvidoria" na planilha): já entra no lado dela, sem perguntar
+      var alvo = cfg.modulos.find(function (x) { return x.id === location.hash.slice(1).split('/')[0]; });
+      var guardado = null; try { guardado = espacoPorId(sessionStorage.getItem('plat_espaco')); } catch (e) { /* nada */ }
+      if (alvo && espacosDe(alvo).length && (!guardado || espacosDe(alvo).indexOf(guardado) < 0)) return usarEspaco(espacosDe(alvo)[0], true);
+      if (guardado) return usarEspaco(guardado, true);
+      escolherEspaco(false);
+    }
+    function usarEspaco(e, primeiraVez) {
+      var mudou = espaco && espaco.id !== e.id;
+      espaco = e;
+      try { sessionStorage.setItem('plat_espaco', e.id); localStorage.setItem('plat_espaco_ultimo', e.id); } catch (x) { /* nada */ }
+      document.documentElement.dataset.espaco = e.id;
+      var b = $('#p-espaco-btn');
+      if (b) { b.hidden = false; b.innerHTML = '<span class="p-espaco-pontos">' + e.marcas.map(function (k) { return '<i style="background:' + MARCAS[k].cor + '"></i>'; }).join('') + '</span><span><small>Trabalhando com</small><strong>' + esc(e.nome) + '</strong></span><em>Trocar</em>'; b.title = 'Trocar para ' + (cfg.espacos.filter(function (x) { return x !== e; }).map(function (x) { return x.nome; }).join(' ou ')); }
+      if (mudou) {
+        // as páginas abertas recarregam já no lado novo
+        Object.keys(abertos).forEach(function (k) { abertos[k].remove(); delete abertos[k]; }); apis = {};
+        ouvintesEspaco.slice().forEach(function (fn) { try { fn(e); } catch (x) { /* nada */ } });
+        aviso('Agora você está trabalhando com ' + e.nome + '.');
+      }
+      desenharMenu();
+      var idh = location.hash.slice(1).split('/')[0], m = cfg.modulos.find(function (x) { return x.id === idh; });
+      if (m && !noEspaco(m)) { location.hash = 'inicio'; return; }
       rota();
+    }
+    function escolherEspaco(podeFechar) {
+      var v = $('#p-espaco'); if (v) v.remove();
+      var ultimo = null; try { ultimo = localStorage.getItem('plat_espaco_ultimo'); } catch (e) { /* nada */ }
+      v = document.createElement('section'); v.id = 'p-espaco'; v.className = 'p-espaco'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-labelledby', 'p-espaco-titulo');
+      v.innerHTML = '<div class="p-palco" aria-hidden="true">' + placas() + '</div><div class="p-espaco-caixa">' +
+        '<p class="p-espaco-oi">' + esc(saudacao()) + ', ' + esc(sessao.nome) + '</p><h1 id="p-espaco-titulo">Com quem você vai trabalhar agora?</h1>' +
+        '<div class="p-espaco-opcoes">' + cfg.espacos.map(function (e) {
+          var pags = cfg.modulos.filter(permitido).filter(function (m) { return espacosDe(m).indexOf(e) >= 0; });
+          return '<button type="button" class="p-espaco-op' + (e.id === ultimo ? ' ultimo' : '') + '" data-espaco="' + esc(e.id) + '" style="--m1:' + MARCAS[e.marcas[0]].cor + ';--m2:' + MARCAS[e.marcas[e.marcas.length - 1]].cor + '">' +
+            '<span class="p-espaco-marcas">' + e.marcas.map(function (k) { return '<b style="--m:' + MARCAS[k].cor + '">' + esc(MARCAS[k].nome) + '</b>'; }).join('<i>+</i>') + '</span>' +
+            '<span class="p-espaco-pags">' + pags.map(function (m) { return esc(m.nome); }).join(' · ') + '</span>' +
+            (e.id === ultimo ? '<small>Último que você usou</small>' : '') + '</button>';
+        }).join('') + '</div>' +
+        '<p class="p-espaco-dica">Dá para trocar a qualquer momento pelo botão <strong>Trocar</strong>, no alto do menu.</p>' +
+        (podeFechar ? '<button type="button" class="btn-link p-espaco-fechar" data-fechar>Continuar com ' + esc(espaco ? espaco.nome : '') + '</button>' : '') + '</div>';
+      document.body.appendChild(v);
+      v.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-espaco]');
+        if (b) { v.remove(); usarEspaco(espacoPorId(b.dataset.espaco)); return; }
+        if (ev.target.closest('[data-fechar]')) v.remove();
+      });
+      v.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && podeFechar) v.remove(); });
+      var foco = v.querySelector('.p-espaco-op.ultimo') || v.querySelector('.p-espaco-op'); if (foco) foco.focus();
+    }
+    function saudacao() { var h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
+    function desenharMenu() {
+      var visiveis = cfg.modulos.filter(permitido).filter(noEspaco);
+      $('#p-menu').innerHTML = '<a href="#inicio" data-mod="inicio" class="p-menu-item"><span class="p-ponto" style="background:var(--texto-3)"></span>Início</a>' +
+        visiveis.map(function (m0) {
+          var m = Object.assign({}, m0, { marcas: marcasNoLado(m0) });
+          return '<a href="#' + esc(m.id) + '" data-mod="' + esc(m.id) + '" class="p-menu-item"><span class="p-ponto" style="background:' + (m.marcas.length > 1 ? 'linear-gradient(135deg,' + m.marcas.map(function (k) { return MARCAS[k].cor; }).join(',') + ')' : corDe(m)) + '"></span><span>' + esc(m.nome) + '<small>' + esc(nomesMarcas(m.marcas)) + '</small></span></a>';
+        }).join('');
     }
     function rota() {
       if (!sessao || !modoPortal) return;
@@ -680,6 +743,7 @@
       if (id === 'ajuda') { atual = 'ajuda'; Object.keys(abertos).forEach(function (k) { abertos[k].hidden = true; }); document.querySelectorAll('.p-menu-item').forEach(function (a) { a.classList.remove('ativo'); }); document.documentElement.style.setProperty('--cor', cfg.cor); topoModulo(null, 'Ajuda', 'Como usar a plataforma'); return ajuda(); }
       var aj = $('#p-ajuda'); if (aj) aj.hidden = true;
       if (m && !permitido(m)) { aviso('Você não tem acesso a ' + m.nome + '. Peça à administradora.', 'erro'); m = null; }
+      if (m && espaco && !noEspaco(m)) { var outro = espacosDe(m)[0]; if (outro) { usarEspaco(outro); return; } }
       atual = m ? m.id : 'inicio';
       document.querySelectorAll('.p-menu-item').forEach(function (a) { a.classList.toggle('ativo', a.dataset.mod === atual); });
       Object.keys(abertos).forEach(function (k) { abertos[k].hidden = k !== atual; });
@@ -729,8 +793,8 @@
     }
     function topoModulo(m, titulo, sub) {
       var t = $('#p-mod-titulo'), topo = $('#p-mod-topo');
-      if (!m) { var idt = titulo === 'Ajuda' ? 'ajuda' : 'inicio'; t.innerHTML = faixaTitulo(idt, titulo || 'Início', sub || cfg.subtitulo || '', null); topo.dataset.area = idt; topo.style.setProperty('--linha', '#1d4f9a'); topo.style.setProperty('--area', '#1d4f9a'); topo.classList.remove('colorido'); $('#p-mod-acoes').innerHTML = ''; desenharPasso1(null); document.title = cfg.nome; return; }
-      var ks = m.marcasAtuais || m.marcas, cores = ks.map(function (k) { return MARCAS[k].cor; });
+      if (!m) { var idt = titulo === 'Ajuda' ? 'ajuda' : 'inicio'; t.innerHTML = faixaTitulo(idt, titulo || 'Início', sub || (espaco ? espaco.nome : cfg.subtitulo) || '', null); topo.dataset.area = idt; topo.style.setProperty('--linha', '#1d4f9a'); topo.style.setProperty('--area', '#1d4f9a'); topo.classList.remove('colorido'); $('#p-mod-acoes').innerHTML = ''; desenharPasso1(null); document.title = cfg.nome; return; }
+      var ks = m.marcasAtuais || marcasNoLado(m), cores = ks.map(function (k) { return MARCAS[k].cor; });
       document.documentElement.style.setProperty('--cor', cores[0]);
       topo.classList.add('colorido'); topo.dataset.area = m.id;
       topo.style.setProperty('--linha', 'linear-gradient(90deg,' + (cores.length > 1 ? cores.join(',') : cores[0] + ',' + MARCAS[ks[0]].cor2) + ')');
@@ -909,16 +973,17 @@
       if (!box) { box = document.createElement('section'); box.id = 'p-inicio'; box.className = 'p-inicio'; $('#p-conteudo').appendChild(box); }
       box.hidden = false;
       var h = new Date().getHours(), oi = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-      var vis = cfg.modulos.filter(permitido);
+      var vis = cfg.modulos.filter(permitido).filter(noEspaco), ksIni = espaco ? espaco.marcas : ['wegen', 'smartben', 'wattwise'];
       var hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
       box.innerHTML = '<header class="p-inicio-cena"><div class="p-palco" aria-hidden="true">' + placas() + '</div><div class="p-inicio-cena-texto"><p class="p-cena-local">' + esc(hoje.charAt(0).toUpperCase() + hoje.slice(1)) + '</p><h1>' + oi + ', ' + esc(sessao.nome) + '</h1>' +
-        '<dl class="p-numeros"><div><dt>Páginas</dt><dd>' + String(vis.length).padStart(2, '0') + '</dd></div><div><dt>Cooperativas</dt><dd>03</dd></div><div><dt>Pessoas na equipe</dt><dd>' + String(Object.keys(cofre.usuarios).length).padStart(2, '0') + '</dd></div></dl></div></header>' +
+        '<dl class="p-numeros"><div><dt>Páginas</dt><dd>' + String(vis.length).padStart(2, '0') + '</dd></div><div><dt>' + (espaco ? 'Empresas' : 'Cooperativas') + '</dt><dd>' + String(ksIni.length).padStart(2, '0') + '</dd></div><div><dt>Pessoas na equipe</dt><dd>' + String(Object.keys(cofre.usuarios).length).padStart(2, '0') + '</dd></div></dl></div></header>' +
         '<h2 class="p-inicio-sub">Suas páginas</h2>' +
-        '<div class="p-cartoes">' + vis.map(function (m) {
+        '<div class="p-cartoes">' + vis.map(function (m0) {
+          var m = Object.assign({}, m0, { marcas: marcasNoLado(m0) });
           var cores = m.marcas.map(function (k) { return MARCAS[k].cor; });
           return '<a class="p-cartao" href="#' + esc(m.id) + '" style="--c1:' + cores[0] + ';--c2:' + (cores[1] || MARCAS[m.marcas[0]].cor2) + '"><span class="p-cartao-faixa"></span><strong>' + esc(m.nome) + '</strong><span class="p-ajuda">' + esc(m.descricao || '') + '</span><small>' + esc(nomesMarcas(m.marcas)) + '</small></a>';
         }).join('') + '</div>' +
-        '<h2 class="p-inicio-sub">Contatos das empresas</h2>' + listaMarcas(['wegen', 'smartben', 'wattwise'], true);
+        '<h2 class="p-inicio-sub">Contatos ' + (ksIni.length > 1 ? 'das empresas' : 'da ' + esc(MARCAS[ksIni[0]].nome)) + '</h2>' + listaMarcas(ksIni, true);
     }
 
     function montarAbas() {
