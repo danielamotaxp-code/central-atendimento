@@ -43,6 +43,8 @@
 .ca-tag.so { background: var(--cor-suave); color: var(--cor-forte); }
 .ca-usos { font-size: .8rem; color: var(--texto-3); font-variant-numeric: tabular-nums; }
 .ca-corpo { border-top: 1px solid var(--borda); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ca-dados-msg { border: 1px dashed var(--borda); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; }
+.ca-dados-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .85rem; font-weight: 700; color: var(--texto-2); }
 .ca-msg { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fundo); border-radius: 8px; padding: 12px 14px; font-size: .95rem; max-width: 72ch; }
 .ca-msg .ph { background: var(--mark); color: var(--mark-fg); border-radius: 3px; padding: 0 3px; font-weight: 600; }
 .ca-msg .ok { border-bottom: 2px solid var(--cor); }

@@ -182,7 +182,10 @@
     var corpoH = '';
     if (aberta) {
       var falta = campos(corpo(m)).filter(function (f) { return !valores[f]; });
-      corpoH = '<div class="ca-corpo"><div class="ca-msg">' + htmlTexto(completa(m)) + '</div>' + (m.nota ? '<div class="ca-nota">' + esc(m.nota) + '</div>' : '') +
+      // os dados do cliente também aparecem aqui, junto da mensagem aberta (são os mesmos do quadro lá de cima: mudar num muda no outro)
+      var cs = campos(corpo(m)), dadosH = cs.length ? '<div class="ca-dados-msg"><div class="ca-dados-topo"><span>Dados do cliente</span><button class="btn btn-peq" type="button" data-novocli="' + esc(m.id) + '">Novo cliente</button></div><div class="ca-campos">' +
+        cs.map(function (f) { return '<label>' + esc(f) + '<input data-campo="' + esc(f) + '" value="' + esc(valores[f] || '') + '" autocomplete="off"></label>'; }).join('') + '</div></div>' : '';
+      corpoH = '<div class="ca-corpo">' + dadosH + '<div class="ca-msg">' + htmlTexto(completa(m)) + '</div>' + (m.nota ? '<div class="ca-nota">' + esc(m.nota) + '</div>' : '') +
         '<div class="ca-acoes"><button class="btn btn-primario" data-copiar="' + esc(m.id) + '">Copiar mensagem</button>' +
         (temSaud(m) ? '<label class="ca-chk"><input type="checkbox" data-saud="' + esc(m.id) + '"' + (semSaud.has(m.id) ? '' : ' checked') + '>Com saudação</label>' : '') +
         opcionais(m).map(function (l) { return '<label class="ca-chk"><input type="checkbox" data-opc="' + esc(m.id) + '" data-rot="' + esc(l) + '"' + ((opcOff[m.id] || []).indexOf(l) >= 0 ? '' : ' checked') + '>' + esc(l) + '</label>'; }).join('') +
@@ -273,6 +276,11 @@
       if (ok) { usos[m.id] = (usos[m.id] || 0) + 1; S('usos', usos); desenharTop(); }
       return;
     }
+    if (t.dataset.novocli) { // limpa os dados do cliente e deixa a mensagem aberta, pronta para o próximo
+      var idn = t.dataset.novocli; valores = {}; guardarValores(); desenhar();
+      var c1 = document.querySelector('#m-' + CSS.escape(idn) + ' .ca-dados-msg input'); if (c1) c1.focus();
+      return;
+    }
     if (t.id === 'ca-limpar') { valores = {}; guardarValores(); opcOff = {}; S('opc', opcOff); abertas.clear(); desenhar(); return; }
     if (t.id === 'ca-nova') { abrirEditor(null); return; }
     if (t.id === 'ca-atualizar') { await carregar(true); ctx.aviso('Mensagens atualizadas.'); return; }
@@ -304,6 +312,8 @@
     if (i.closest('#ca-form')) { previa(); return; }
     if (i.dataset.campo) {
       valores[i.dataset.campo] = i.value; guardarValores();
+      // o mesmo campo pode estar no quadro de cima e em mensagens abertas: mantém todos iguais
+      document.querySelectorAll('#p-conteudo [data-campo]').forEach(function (x) { if (x !== i && x.dataset.campo === i.dataset.campo && x.value !== i.value) x.value = i.value; });
       abertas.forEach(function (id) {
         var m = acha(id); if (!m) return; var card = document.getElementById('m-' + id); if (!card) return;
         var c = card.querySelector('.ca-msg'); if (c) c.innerHTML = htmlTexto(completa(m));
