@@ -10,13 +10,17 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="estilo.css?v=1">
 <style>
-/* tipos de contrato (abas de cima: cada tipo tem as suas abas, como na Central de Distratos) */
-.tipos{display:flex;flex-wrap:wrap;gap:8px}
-.tipos button{font:700 15px var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;cursor:pointer;padding:9px 16px}
-.tipos button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+/* início: um cartão por tipo de contrato; cada tipo abre a sua própria página (como na Central de Distratos) */
+.tipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
 .tipos:empty{display:none}
+.cartao-tipo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;font:inherit;color:var(--ink);
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer}
+.cartao-tipo:hover,.cartao-tipo:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:0}
 .tipo{display:flex;flex-direction:column;gap:22px}
-.tipo[hidden]{display:none!important}
+.tipo[hidden],#inicio[hidden]{display:none!important}
+#inicio{display:flex;flex-direction:column;gap:16px}
+.tit-tipo{font-family:var(--f-display);font-size:24px;margin:0}
+.voltar{align-self:flex-start;font:600 14px var(--f-body);color:var(--accent);background:none;border:0;padding:0;cursor:pointer}
 .vazio{text-align:center;padding:40px 22px}
 .vazio strong{display:block;font-family:var(--f-display);font-size:20px;margin-bottom:6px}
 .vazio p{color:var(--muted);margin:0 auto;max-width:560px}
@@ -32,29 +36,32 @@
     </div>
   </header>
 
-  <!-- Tipos de contrato: para um tipo novo, inclua um botão aqui (data-tipo="…") e uma <section class="tipo" id="tipo-…"> abaixo -->
-  <nav class="tipos" role="tablist" aria-label="Tipos de contrato"></nav>
-
-  <section class="card vazio" id="semTipos">
-    <strong>Nenhum tipo de contrato ainda</strong>
-    <p>Cada tipo de contrato vai ganhar a sua aba aqui em cima, do mesmo jeito que os Distratos de cancelamento na Central de Distratos.</p>
+  <!-- Início: um cartão por tipo de contrato. Cada tipo é uma página própria, com os campos e o jeito de trabalhar dele.
+       Para um tipo novo: inclua um cartão aqui (<button class="cartao-tipo" data-tipo="…">) e uma <section class="tipo" id="tipo-…" hidden> (ou uma página separada). -->
+  <section id="inicio" aria-label="Tipos de contrato">
+    <h2 class="tit-tipo">Qual contrato você vai fazer?</h2>
+    <div class="tipos"></div>
+    <div class="card vazio" id="semTipos">
+      <strong>Nenhum tipo de contrato ainda</strong>
+      <p>Cada tipo de contrato vai ter a sua própria página, com os dados que ele precisa. Ela aparece aqui como um cartão para clicar.</p>
+    </div>
   </section>
 </div>
 
 <script>
 const tiposEl = document.querySelector(".tipos");
-function mostrarTipo(t) {
-  const botoes = [...tiposEl.querySelectorAll("[data-tipo]")];
-  document.getElementById("semTipos").hidden = botoes.length > 0;
-  if (!botoes.length) return;
-  const ok = botoes.some(b => b.dataset.tipo === t) ? t : botoes[0].dataset.tipo;
-  botoes.forEach(b => b.setAttribute("aria-selected", String(b.dataset.tipo === ok)));
-  document.querySelectorAll("section.tipo").forEach(s => s.hidden = s.id !== "tipo-" + ok);
-  try { localStorage.setItem("cc.tipo", ok); } catch (_) {}
+function abrirTipo(t) {
+  const sec = t && document.getElementById("tipo-" + t);
+  document.getElementById("semTipos").hidden = !!tiposEl.querySelector("[data-tipo]");
+  document.getElementById("inicio").hidden = !!sec;
+  document.querySelectorAll("section.tipo").forEach(x => x.hidden = x !== sec);
+  const h = sec ? "#" + t : "";
+  if (location.hash !== h) history.replaceState(null, "", h || location.pathname + location.search);
 }
-tiposEl.addEventListener("click", e => { const b = e.target.closest("[data-tipo]"); if (b) mostrarTipo(b.dataset.tipo); });
-let ultimo = ""; try { ultimo = localStorage.getItem("cc.tipo") || ""; } catch (_) {}
-mostrarTipo(ultimo);
+tiposEl.addEventListener("click", e => { const b = e.target.closest("[data-tipo]"); if (b) abrirTipo(b.dataset.tipo); });
+document.addEventListener("click", e => { if (e.target.closest("[data-voltar]")) abrirTipo(""); });
+window.addEventListener("hashchange", () => abrirTipo(location.hash.slice(1)));
+abrirTipo(location.hash.slice(1));
 if (window.PLAT && PLAT.marca) { try { PLAT.marca("contratos", ["wegen", "smartben"]); } catch (_) {} }
 </script>
 </body>
