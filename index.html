@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <title>Plataforma · WeGen, SmartBen e WattWise</title>
-  <meta name="description" content="Atendimento, cobrança, faturas, ouvidorias, distratos e auditoria das cooperativas de energia solar WeGen, SmartBen e WattWise.">
+  <meta name="description" content="Atendimento, cobrança, faturas, ouvidorias, contratos, distratos e auditoria das cooperativas de energia solar WeGen, SmartBen e WattWise.">
   <meta name="theme-color" content="#081631">
   <link rel="icon" href="icone.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icone.svg">
@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="plataforma"></div>
-  <script src="kit/plataforma.js?v=38"></script>
+  <script src="kit/plataforma.js?v=39"></script>
   <script>
   /* Portal único: um login e um menu com todas as páginas.
      Cada página continua no próprio repositório; aqui só fica o acesso. */
@@ -25,10 +25,11 @@
       nome: 'Plataforma',
       subtitulo: 'WeGen, SmartBen e WattWise',
       tituloLogin: 'Plataforma da equipe',
-      fraseLogin: 'Atendimento, cobrança, faturas, ouvidorias, distratos e auditoria da WeGen, SmartBen e WattWise, num só lugar.',
+      fraseLogin: 'Atendimento, cobrança, faturas, ouvidorias, contratos, distratos e auditoria da WeGen, SmartBen e WattWise, num só lugar.',
       rodape: '© 2026 WeGen, SmartBen e WattWise · versão 1.0',
       registroAcessos: 'registros/acessos',
       novidades: [
+        ['04/12/2026', 'Central de Distratos agora tem abas por tipo: tudo o que já existia está em Distratos de cancelamento. Nova página: Central de Contratos, também com uma aba para cada tipo.'],
         ['01/12/2026', 'Ao entrar, escolha com quem vai trabalhar: WeGen e SmartBen ou WattWise. O menu e as páginas mostram só o lado escolhido (botão Trocar no alto do menu).'],
         ['11/11/2026', 'Nova página: Comercial WattWise, para as mensagens do atendimento comercial.'],
         ['11/11/2026', 'Visual novo em azul-marinho, com o sol e a placa solar em destaque e detalhes na cor de cada empresa.'],
@@ -38,7 +39,7 @@
       ],
       letra: 'P',
       cor: '#111111',
-      versao: '37',
+      versao: '38',
       repoSite: R + 'central-atendimento',
       cofre: 'cofre.json',
       repoDados: R + 'central-atendimento-dados',
@@ -62,10 +63,12 @@
           google: true, src: '/faturas-contratos/app.html', repos: [R + 'faturas-contratos', R + 'faturas-contratos-acessos'], usuarios: ['Daniela', 'Paula', 'Ytala'] },
         { id: 'ouvidorias', nome: 'Ouvidorias Cemig', descricao: 'Gerar, enviar e registrar ouvidorias', marcas: ['wattwise'],
           google: true, src: '/ouvidorias-cemig/app.html', repos: [R + 'ouvidorias-cemig-dados'], usuarios: ['Daniela', 'Paula', 'Pedro', 'Victor', 'Ytala'] },
-        { id: 'distratos', nome: 'Central de Distratos', descricao: 'Termos de distrato a partir do D4Sign', marcas: ['wegen', 'smartben'],
+        { id: 'distratos', nome: 'Central de Distratos', descricao: 'Distratos separados por tipo (cancelamento e os próximos)', marcas: ['wegen', 'smartben'],
           planilhas: [{ id: 'cancelamentos', nome: 'CANCELAMENTOS E AUDITORIAS', dica: 'Os termos de distrato usam os dados dessa planilha (empresa, opção e data da solicitação). Registre o cancelamento lá primeiro e depois use esta página.' }],
           alvoPlanilha: '#telaApp',
           src: '/central-distratos/app.html', repos: [R + 'central-distratos', R + 'central-distratos-dados'], usuarios: ['Daniela', 'Paula'] },
+        { id: 'contratos', nome: 'Central de Contratos', descricao: 'Contratos separados por tipo', marcas: ['wegen', 'smartben'],
+          src: '/central-atendimento/contratos/app.html', repos: [R + 'central-atendimento'], usuarios: ['Daniela', 'Paula'] },
         { id: 'auditoria', nome: 'Auditoria de Injeção', descricao: 'Injeção e consumo por instalação', marcas: ['wegen', 'smartben'],
           planilhas: [{ id: 'cancelamentos', nome: 'CANCELAMENTOS E AUDITORIAS', dica: 'A lista de auditorias vem dessa planilha. Registre a auditoria lá primeiro e depois use esta página.' }],
           alvoPlanilha: '#app',

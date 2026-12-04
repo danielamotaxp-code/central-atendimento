@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<script src="/central-atendimento/kit/modulo.js?v=3" data-modulo="contratos"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Central de Contratos</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="estilo.css?v=1">
+<style>
+/* tipos de contrato (abas de cima: cada tipo tem as suas abas, como na Central de Distratos) */
+.tipos{display:flex;flex-wrap:wrap;gap:8px}
+.tipos button{font:700 15px var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;cursor:pointer;padding:9px 16px}
+.tipos button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+.tipos:empty{display:none}
+.tipo{display:flex;flex-direction:column;gap:22px}
+.tipo[hidden]{display:none!important}
+.vazio{text-align:center;padding:40px 22px}
+.vazio strong{display:block;font-family:var(--f-display);font-size:20px;margin-bottom:6px}
+.vazio p{color:var(--muted);margin:0 auto;max-width:560px}
+</style>
+<link rel="stylesheet" href="embutido.css?v=1">
+</head>
+<body>
+<div class="wrap" id="telaApp">
+  <header class="top">
+    <div>
+      <h1>Central de Contratos</h1>
+      <p class="sub">Contratos da WEGEN e da SMARTBEN, separados por tipo.</p>
+    </div>
+  </header>
+
+  <!-- Tipos de contrato: para um tipo novo, inclua um botão aqui (data-tipo="…") e uma <section class="tipo" id="tipo-…"> abaixo -->
+  <nav class="tipos" role="tablist" aria-label="Tipos de contrato"></nav>
+
+  <section class="card vazio" id="semTipos">
+    <strong>Nenhum tipo de contrato ainda</strong>
+    <p>Cada tipo de contrato vai ganhar a sua aba aqui em cima, do mesmo jeito que os Distratos de cancelamento na Central de Distratos.</p>
+  </section>
+</div>
+
+<script>
+const tiposEl = document.querySelector(".tipos");
+function mostrarTipo(t) {
+  const botoes = [...tiposEl.querySelectorAll("[data-tipo]")];
+  document.getElementById("semTipos").hidden = botoes.length > 0;
+  if (!botoes.length) return;
+  const ok = botoes.some(b => b.dataset.tipo === t) ? t : botoes[0].dataset.tipo;
+  botoes.forEach(b => b.setAttribute("aria-selected", String(b.dataset.tipo === ok)));
+  document.querySelectorAll("section.tipo").forEach(s => s.hidden = s.id !== "tipo-" + ok);
+  try { localStorage.setItem("cc.tipo", ok); } catch (_) {}
+}
+tiposEl.addEventListener("click", e => { const b = e.target.closest("[data-tipo]"); if (b) mostrarTipo(b.dataset.tipo); });
+let ultimo = ""; try { ultimo = localStorage.getItem("cc.tipo") || ""; } catch (_) {}
+mostrarTipo(ultimo);
+if (window.PLAT && PLAT.marca) { try { PLAT.marca("contratos", ["wegen", "smartben"]); } catch (_) {} }
+</script>
+</body>
+</html>

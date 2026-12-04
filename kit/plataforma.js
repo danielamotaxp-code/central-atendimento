@@ -128,11 +128,12 @@
   }
 
   /** Tranca a chave-mestra com a senha de um usuário. */
+  var QTD_MODULOS = 6; // atualizado em iniciar(), com o número de páginas do portal
   async function entradaUsuario(nome, papel, senha, mestra, padrao, modulos) {
     var salt = aleatorio(16);
     var c = await cifrar(await chaveDaSenha(senha, salt), mestra);
     var e = { nome: nome, papel: papel, salt: b64(salt), iv: c.iv, chave: c.dados, senhaPadrao: !!padrao };
-    if (Array.isArray(modulos) && modulos.length && modulos.length < 6) e.modulos = modulos; // todas marcadas = vê tudo
+    if (Array.isArray(modulos) && modulos.length && modulos.length < QTD_MODULOS) e.modulos = modulos; // todas marcadas = vê tudo
     return e;
   }
   async function abrirEntrada(u, senha) {
@@ -366,6 +367,7 @@
 
   /* ======================= a plataforma ======================= */
   function iniciar(cfg) {
+    if (cfg.modulos && cfg.modulos.length) QTD_MODULOS = cfg.modulos.length;
     cfg = Object.assign({ cofre: 'cofre.json', cofreRepo: null, letra: (cfg.nome || 'P').charAt(0), cor: '#1f4e79', usuariosIniciais: [], admins: [], preferencias: [], admin: [], abas: null }, cfg);
     if (!cfg.cofreRepo) cfg.cofreRepo = cfg.cofre; // caminho do cofre dentro do repositório do site
     var guarda = Guarda(cfg.id);
