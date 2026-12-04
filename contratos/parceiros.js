@@ -144,7 +144,7 @@
         '<div id="pcMsg" class="pc-msg" role="status"></div></form>' +
         '<aside class="card pc-previa" aria-label="Como fica no contrato"><h3>Como fica no contrato</h3><div id="pcPrevia"></div></aside></div></div>' +
       // gerados
-      '<div class="pc-painel" data-pcpainel="gerados" hidden><div class="card"><div class="pc-topo-lista"><input type="search" id="pcBusca" placeholder="Buscar por parceiro, CNPJ ou quem gerou"><a class="btn ghost" id="pcPlanilha" target="_blank" rel="noopener">Abrir planilha Google</a><button class="btn ghost" type="button" id="pcExcel">Baixar em Excel</button></div><div id="pcLista"></div></div></div>' +
+      '<div class="pc-painel" data-pcpainel="gerados" hidden><div class="card"><div class="pc-topo-lista"><input type="search" id="pcBusca" placeholder="Buscar por parceiro, CNPJ ou quem gerou"><a class="btn ghost" id="pcPlanilha" target="_blank" rel="noopener">Abrir planilha Google</a><button class="btn ghost" type="button" id="pcExcel">Baixar em Excel</button><button class="btn ghost" type="button" id="pcAtualizar" title="Coloca na planilha Google os contratos que ainda não estão lá">Atualizar planilha</button></div><div id="pcLista"></div></div></div>' +
       // modelo
       '<div class="pc-painel" data-pcpainel="modelo" hidden><div class="card" id="pcModelo"></div></div>' +
       '<div class="toast" id="toastParc" hidden></div>';
@@ -160,6 +160,7 @@
     $('#pcLimpar').onclick = function () { v = { data: hojeISO(), uf: 'MG' }; salvarRascunho(); montar(); desenharTudo(); };
     $('#pcBusca').oninput = function () { busca = this.value; desenharLista(); };
     $('#pcExcel').onclick = baixarExcel;
+    $('#pcAtualizar').onclick = function () { atualizarPlanilha(true); };
     previa();
   }
   function aba(id) {
@@ -253,7 +254,12 @@
       var id = g.idDoLink(linkPlanilha()), meta = await g.planilha(id), aba = meta.sheets[0].properties.title;
       var ids = (await g.ler(id, "'" + aba.replace(/'/g, "''") + "'!Q2:Q")).map(function (l) { return l[0]; });
       if (ids.indexOf(it.id) >= 0) return true;
-      await g.acrescentar(id, "'" + aba.replace(/'/g, "''") + "'!A1", [linhaPlanilha(it).map(String)]);
+      var resp = await g.acrescentar(id, "'" + aba.replace(/'/g, "''") + "'!A1", [linhaPlanilha(it).map(String)]);
+      // a linha nova herda o verde do cabeçalho: deixa em branco, letra preta, com bordas
+      var faixa = ((resp && resp.updates && resp.updates.updatedRange) || '').match(/![A-Z]+(\d+)/), lin = faixa ? +faixa[1] - 1 : -1, sid = meta.sheets[0].properties.sheetId;
+      if (lin > 0) await g.lote(id, [
+        { repeatCell: { range: { sheetId: sid, startRowIndex: lin, endRowIndex: lin + 1, startColumnIndex: 0, endColumnIndex: 17 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 }, textFormat: { bold: false, foregroundColor: { red: 0, green: 0, blue: 0 }, fontFamily: 'Arial', fontSize: 11 }, horizontalAlignment: 'LEFT', verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)' } },
+        { updateBorders: { range: { sheetId: sid, startRowIndex: lin, endRowIndex: lin + 1, startColumnIndex: 0, endColumnIndex: 16 }, top: { style: 'SOLID', width: 1 }, bottom: { style: 'SOLID', width: 1 }, left: { style: 'SOLID', width: 1 }, right: { style: 'SOLID', width: 1 }, innerVertical: { style: 'SOLID', width: 1 } } }]);
       await alterarJson('registro.json', function (o) { (o.contratos || []).forEach(function (x) { if (x.id === it.id) x.naPlanilha = true; }); return o; }, { contratos: [] }, 'Registro: na planilha');
       it.naPlanilha = true; return true;
     } catch (e) { toast('Planilha: ' + (e.message || e)); return false; }
@@ -286,6 +292,16 @@
     var bytes = await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     a.download = 'Contratos de Parceiros Wattcoop - ' + fmtData(hojeISO()).replace(/\//g, '-') + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  // coloca na planilha os contratos que ficaram de fora (gerados sem o Google conectado)
+  async function atualizarPlanilha(manual) {
+    var g = window.PLAT && PLAT.google;
+    if (!g || !g.conectado || !g.conectado()) { if (manual) toast('Conecte o Google no topo da página e clique de novo em Atualizar planilha.'); return; }
+    var faltam = registro.filter(function (it) { return !it.naPlanilha; }), n = 0;
+    for (var i = 0; i < faltam.length; i++) if (await registrarNaPlanilha(faltam[i])) n++;
+    if (n) desenharLista();
+    if (manual || n) toast(n ? n + ' contrato(s) colocado(s) na planilha ✓' : 'A planilha já está com todos os contratos ✓');
   }
 
   /* ---------------- lista dos gerados ---------------- */
@@ -389,6 +405,7 @@
       var r = await Promise.all([lerJson('registro.json', { contratos: [] }), lerJson('modelo.json', null), lerJson('config.json', {})]);
       registro = (r[0].valor && r[0].valor.contratos) || []; modelo = r[1].valor; config = r[2].valor || {};
       desenharLista(); desenharModelo();
+      atualizarPlanilha(false); // ao abrir, com o Google conectado, completa a planilha sozinho
     } catch (e) { toast(e.message || String(e)); }
   }
   montar(); carregar();
