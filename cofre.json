@@ -81,7 +81,9 @@
       "salt": "TqroCbrglKkosKmameS/KA==",
       "iv": "oHpvkxidehgs4N5O",
       "chave": "r38odOZrZKCitZW/aOAIINXFaqn18ZO04xCyGISEBEgbtbNc+ROX62ZeWYL1ge67",
-      "senhaPadrao": true
+      "senhaPadrao": true,
+      "senhaVista": "MKSf6olr2g6jmBA9A/HMvx8vYWv30LPG+nkkt5Xpws1sjhMTdYsUJC9lmzmcRORhrDmVkUytMN4RLFWT5okHnj8U7JttlBUpXlc1TfDmTmasm62QR5Aop03M9TYDKcxZ0RwXY2AtrSbNCUnMUboCIAsdklDlzs+37VXCn5PXzZ8+Cdpe/uVtj30eHjX+opzMyPBKcPFwg0sj1b5bD0TOcuJbshoZo0jwUbGF2tQA8UWaws5Yui9nDcx3w1SuT8rdkaZEjmW0WZFc+/FaKgBoQ+6F5eBwoQo+Tgb376FrxpSTyn9izA4eAEsETAM758mmmUCEocYeMAggNB3HvfRhTg==",
+      "senhaVistaDe": "TqroCbrglKkosKmameS/KA=="
     },
     "gustavo": {
       "nome": "Gustavo",
@@ -116,6 +118,6 @@
   },
   "versao": 2,
   "plataforma": "plataforma",
-  "atualizadoEm": "2026-11-25T16:23:35.918Z",
+  "atualizadoEm": "2026-12-04T17:54:49.849Z",
   "senhasPub": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtLUHoQQF7xoPwJST+kVf6/SlvbcAQoWkLRK9CV/C+LgO1vrlQ+1ltPOM02tKTOnZP+Pn7vQBo9HwxckAObMgomtJl0J96BBN2KSKoqx1fPnQ9w+zB8Q/OYv/76Bp3W/N/DGcr4f4O2fDpqXrCHAvhLhJazYUAwaSy8vWWI4vODzr5rzsbUQWa1pENA/nj52bGgqjHAXVnyesdnWqUY0IFPMcF1lkusOWNmuszbQNNGJ2UbWxwP+39BigSSWs0mi7WL6+ekklZ8g+L8pUA7klSiosdskQzNULj5i28Fy4dK91O4jFenX37n1ERkw1Vb1smh5tE1TV4sald0eMuS81vwIDAQAB"
 }
