@@ -144,7 +144,7 @@
         '<div id="pcMsg" class="pc-msg" role="status"></div></form>' +
         '<aside class="card pc-previa" aria-label="Como fica no contrato"><h3>Como fica no contrato</h3><div id="pcPrevia"></div></aside></div></div>' +
       // gerados
-      '<div class="pc-painel" data-pcpainel="gerados" hidden><div class="card"><div class="pc-topo-lista"><input type="search" id="pcBusca" placeholder="Buscar por parceiro, CNPJ ou quem gerou"><a class="btn ghost" id="pcPlanilha" target="_blank" rel="noopener">Abrir planilha de registro</a></div><div id="pcLista"></div></div></div>' +
+      '<div class="pc-painel" data-pcpainel="gerados" hidden><div class="card"><div class="pc-topo-lista"><input type="search" id="pcBusca" placeholder="Buscar por parceiro, CNPJ ou quem gerou"><a class="btn ghost" id="pcPlanilha" target="_blank" rel="noopener">Abrir planilha Google</a><button class="btn ghost" type="button" id="pcExcel">Baixar em Excel</button></div><div id="pcLista"></div></div></div>' +
       // modelo
       '<div class="pc-painel" data-pcpainel="modelo" hidden><div class="card" id="pcModelo"></div></div>' +
       '<div class="toast" id="toastParc" hidden></div>';
@@ -159,6 +159,7 @@
     $('#pcForm').onsubmit = function (e) { e.preventDefault(); gerar(); };
     $('#pcLimpar').onclick = function () { v = { data: hojeISO(), uf: 'MG' }; salvarRascunho(); montar(); desenharTudo(); };
     $('#pcBusca').oninput = function () { busca = this.value; desenharLista(); };
+    $('#pcExcel').onclick = baixarExcel;
     previa();
   }
   function aba(id) {
@@ -258,6 +259,35 @@
     } catch (e) { toast('Planilha: ' + (e.message || e)); return false; }
   }
 
+  /* ---------------- Excel com todos os gerados ---------------- */
+  var CAB_PLAN = ['Data de geração', 'Gerado por', 'Parceiro', 'CNPJ', 'Endereço', 'Nº', 'Bairro', 'Município', 'Estado', 'CEP', 'Remuneração (%)', 'Contato faturamento – Nome', 'Contato faturamento – Telefone', 'Contato faturamento – E-mail', 'Data do contrato', 'Arquivo'];
+  function xmlEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''); }
+  function col(n) { var s = ''; n++; while (n) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+  async function baixarExcel() {
+    if (!registro.length) { toast('Nenhum contrato gerado ainda.'); return; }
+    var Z = await jszip(), z = new Z();
+    var linhas = [CAB_PLAN].concat(registro.slice().reverse().map(function (it) { return linhaPlanilha(it).slice(0, CAB_PLAN.length); }));
+    var larg = CAB_PLAN.map(function (c, i) { return Math.min(45, Math.max.apply(null, linhas.map(function (l) { return String(l[i] || '').length; })) + 2); });
+    var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<cols>' + larg.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>' +
+      linhas.map(function (l, r) { return '<row r="' + (r + 1) + '">' + l.map(function (v, c) { return '<c r="' + col(c) + (r + 1) + '" t="inlineStr" s="' + (r ? 2 : 1) + '"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>'; }).join('') + '</row>'; }).join('') +
+      '</sheetData><autoFilter ref="A1:' + col(CAB_PLAN.length - 1) + linhas.length + '"/></worksheet>';
+    z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+    z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    z.file('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Contratos" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Contratos!$A$1:$' + col(CAB_PLAN.length - 1) + '$' + linhas.length + '</definedName></definedNames></workbook>');
+    z.file('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    z.file('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+      '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F7A54"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+      '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+      '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+    z.file('xl/worksheets/sheet1.xml', sheet);
+    var bytes = await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = 'Contratos de Parceiros Wattcoop - ' + fmtData(hojeISO()).replace(/\//g, '-') + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
   /* ---------------- lista dos gerados ---------------- */
   function semAcento(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   function desenharLista() {
@@ -271,11 +301,36 @@
         return '<tr><td>' + esc(fmtData(it.criadoEm)) + '</td><td><b>' + esc(d.nome) + '</b><br><small class="muted">' + esc([d.municipio, d.uf].filter(Boolean).join('/')) + '</small></td><td>' + esc(d.cnpj) + '</td><td>' + esc(d.percentual) + '%</td>' +
           '<td>' + esc(d.contatoNome) + '<br><small class="muted">' + esc(d.contatoEmail) + '</small></td><td>' + esc(it.por) + '</td><td class="pc-acoes-linha">' +
           '<button class="btn ghost" type="button" data-pcbaixar="' + esc(it.id) + '">Baixar</button><button class="btn ghost" type="button" data-pcusar="' + esc(it.id) + '" title="Abre os dados em Novo contrato (para fazer outro parecido)">Usar dados</button>' +
-          (it.naPlanilha ? '' : '<button class="btn ghost" type="button" data-pcplan="' + esc(it.id) + '">Registrar na planilha</button>') + '</td></tr>';
+          (it.naPlanilha ? '' : '<button class="btn ghost" type="button" data-pcplan="' + esc(it.id) + '">Registrar na planilha</button>') +
+          '<button class="btn ghost pc-excluir" type="button" data-pcexcluir="' + esc(it.id) + '">Excluir</button></td></tr>';
       }).join('') + '</tbody></table></div>';
     el.querySelectorAll('[data-pcbaixar]').forEach(function (b) { b.onclick = async function () { var it = registro.find(function (x) { return x.id === b.dataset.pcbaixar; }); b.disabled = true; try { baixar(await lerBytes(it.arquivo), it.nomeArquivo); } catch (e) { toast(e.message); } b.disabled = false; }; });
     el.querySelectorAll('[data-pcusar]').forEach(function (b) { b.onclick = function () { var it = registro.find(function (x) { return x.id === b.dataset.pcusar; }); v = Object.assign({}, it.dados, { data: hojeISO() }); salvarRascunho(); montar(); desenharTudo(); aba('novo'); toast('Dados de ' + it.dados.nome + ' carregados. Confira e gere de novo.'); }; });
+    el.querySelectorAll('[data-pcexcluir]').forEach(function (b) {
+      b.onclick = async function () {
+        if (!b.dataset.confirma) { b.dataset.confirma = '1'; b.textContent = 'Confirmar exclusão'; b.classList.add('pc-confirma'); setTimeout(function () { if (b.isConnected && !b.disabled) { delete b.dataset.confirma; b.textContent = 'Excluir'; b.classList.remove('pc-confirma'); } }, 5000); return; }
+        var it = registro.find(function (x) { return x.id === b.dataset.pcexcluir; }); if (!it) return;
+        b.disabled = true; b.textContent = 'Excluindo…';
+        try { await excluir(it); toast('Contrato de ' + ((it.dados && it.dados.nome) || 'parceiro') + ' excluído.'); }
+        catch (e) { toast(e.message || String(e)); b.disabled = false; b.textContent = 'Excluir'; delete b.dataset.confirma; }
+      };
+    });
     el.querySelectorAll('[data-pcplan]').forEach(function (b) { b.onclick = async function () { var it = registro.find(function (x) { return x.id === b.dataset.pcplan; }); b.disabled = true; if (await registrarNaPlanilha(it)) { toast('Registrado na planilha ✓'); desenharLista(); } else { toast('Conecte o Google no topo da página e tente de novo.'); b.disabled = false; } }; });
+  }
+
+  // exclui: tira do registro, apaga o Word guardado e a linha da planilha Google (pelo ID na coluna Q)
+  async function excluir(it) {
+    var reg = await alterarJson('registro.json', function (o) { o = o || {}; o.contratos = (o.contratos || []).filter(function (x) { return x.id !== it.id; }); return o; }, { contratos: [] }, 'Registro: excluído o contrato de ' + ((it.dados && it.dados.nome) || ''));
+    registro = reg.contratos; desenharLista();
+    try { var a = await gh('GET', it.arquivo); if (a.ok) { var sha = (await a.json()).sha; await gh('DELETE', it.arquivo, { message: 'Exclui contrato de parceiro (' + quem() + ')', sha: sha }); } } catch (e) { /* o registro já saiu */ }
+    var g = window.PLAT && PLAT.google;
+    if (g && g.conectado && g.conectado()) {
+      try {
+        var id = g.idDoLink(linkPlanilha()), meta = await g.planilha(id), f = meta.sheets[0].properties, nome = "'" + f.title.replace(/'/g, "''") + "'";
+        var ids = await g.ler(id, nome + '!Q1:Q'), lin = ids.findIndex(function (l) { return l[0] === it.id; });
+        if (lin > 0) await g.lote(id, [{ deleteDimension: { range: { sheetId: f.sheetId, dimension: 'ROWS', startIndex: lin, endIndex: lin + 1 } } }]);
+      } catch (e) { toast('Excluído da plataforma, mas não consegui tirar da planilha Google: ' + (e.message || e)); }
+    } else if (it.naPlanilha) toast('Excluído da plataforma. Conecte o Google para tirar a linha da planilha também (ou apague lá).');
   }
 
   /* ---------------- contrato modelo ---------------- */
