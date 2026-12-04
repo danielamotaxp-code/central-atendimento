@@ -42,3 +42,4 @@ html.escuro .pc-previa mark,html.escuro .card mark{background:#5a5212;color:#fff
 .cartao-tipo .ct-seta{color:var(--accent);font-size:20px}
 .pc-excluir{color:var(--warn)!important}
 .pc-excluir.pc-confirma{background:var(--warn)!important;color:#fff!important;border-color:var(--warn)!important}
+.pc-pdf{margin-top:10px}

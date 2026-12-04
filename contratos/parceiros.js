@@ -234,8 +234,9 @@
       registro = reg.contratos;
       var naPlanilha = await registrarNaPlanilha(item);
       msg.className = 'pc-msg ok';
-      msg.innerHTML = '✓ Contrato de <b>' + esc(dados.nome) + '</b> gerado e baixado (' + esc(nome) + '). Guardado em <b>Contratos gerados</b>' + (naPlanilha ? ' e registrado na planilha.' : '. <b>A planilha não foi atualizada</b>: conecte o Google no topo da página e clique em "Registrar na planilha" na lista.') +
-        (r.semDado.length ? '<br>Atenção: ' + r.semDado.length + ' trecho(s) amarelo(s) do modelo ficaram sem dado — confira em Contrato modelo.' : '');
+      msg.innerHTML = '✓ Contrato de <b>' + esc(dados.nome) + '</b> gerado e baixado em Word (' + esc(nome) + '). Guardado em <b>Contratos gerados</b>' + (naPlanilha ? ' e registrado na planilha.' : '. <b>A planilha não foi atualizada</b>: conecte o Google no topo da página e clique em "Registrar na planilha" na lista.') +
+        (r.semDado.length ? '<br>Atenção: ' + r.semDado.length + ' trecho(s) amarelo(s) do modelo ficaram sem dado — confira em Contrato modelo.' : '') + '<div id="pcPdfPronto" class="pc-pdf"></div>';
+      esperarPdf(item);
       desenharLista();
     } catch (e) { msg.className = 'pc-msg erro'; msg.textContent = e.message || String(e); }
     finally { b.disabled = false; }
@@ -316,11 +317,12 @@
         var d = it.dados || {};
         return '<tr><td>' + esc(fmtData(it.criadoEm)) + '</td><td><b>' + esc(d.nome) + '</b><br><small class="muted">' + esc([d.municipio, d.uf].filter(Boolean).join('/')) + '</small></td><td>' + esc(d.cnpj) + '</td><td>' + esc(d.percentual) + '%</td>' +
           '<td>' + esc(d.contatoNome) + '<br><small class="muted">' + esc(d.contatoEmail) + '</small></td><td>' + esc(it.por) + '</td><td class="pc-acoes-linha">' +
-          '<button class="btn ghost" type="button" data-pcbaixar="' + esc(it.id) + '">Baixar</button><button class="btn ghost" type="button" data-pcusar="' + esc(it.id) + '" title="Abre os dados em Novo contrato (para fazer outro parecido)">Usar dados</button>' +
+          '<button class="btn ghost" type="button" data-pcbaixar="' + esc(it.id) + '">Word</button><button class="btn ghost" type="button" data-pcpdf="' + esc(it.id) + '">PDF</button><button class="btn ghost" type="button" data-pcusar="' + esc(it.id) + '" title="Abre os dados em Novo contrato (para fazer outro parecido)">Usar dados</button>' +
           (it.naPlanilha ? '' : '<button class="btn ghost" type="button" data-pcplan="' + esc(it.id) + '">Registrar na planilha</button>') +
           '<button class="btn ghost pc-excluir" type="button" data-pcexcluir="' + esc(it.id) + '">Excluir</button></td></tr>';
       }).join('') + '</tbody></table></div>';
     el.querySelectorAll('[data-pcbaixar]').forEach(function (b) { b.onclick = async function () { var it = registro.find(function (x) { return x.id === b.dataset.pcbaixar; }); b.disabled = true; try { baixar(await lerBytes(it.arquivo), it.nomeArquivo); } catch (e) { toast(e.message); } b.disabled = false; }; });
+    el.querySelectorAll('[data-pcpdf]').forEach(function (b) { b.onclick = async function () { var it = registro.find(function (x) { return x.id === b.dataset.pcpdf; }); b.disabled = true; try { await baixarPdf(it); } catch (e) { toast(e.message); } b.disabled = false; }; });
     el.querySelectorAll('[data-pcusar]').forEach(function (b) { b.onclick = function () { var it = registro.find(function (x) { return x.id === b.dataset.pcusar; }); v = Object.assign({}, it.dados, { data: hojeISO() }); salvarRascunho(); montar(); desenharTudo(); aba('novo'); toast('Dados de ' + it.dados.nome + ' carregados. Confira e gere de novo.'); }; });
     el.querySelectorAll('[data-pcexcluir]').forEach(function (b) {
       b.onclick = async function () {
@@ -334,11 +336,36 @@
     el.querySelectorAll('[data-pcplan]').forEach(function (b) { b.onclick = async function () { var it = registro.find(function (x) { return x.id === b.dataset.pcplan; }); b.disabled = true; if (await registrarNaPlanilha(it)) { toast('Registrado na planilha ✓'); desenharLista(); } else { toast('Conecte o Google no topo da página e tente de novo.'); b.disabled = false; } }; });
   }
 
+  /* ---------------- PDF (feito no GitHub pelo LibreOffice, 1–2 min depois de gerar) ---------------- */
+  function pdfDe(it) { return String(it.arquivo || '').replace(/\.docx$/i, '.pdf'); }
+  async function baixarPdf(it, silencioso) {
+    var r = await gh('GET', pdfDe(it), null, true);
+    if (r.status === 404) { if (!silencioso) toast('O PDF ainda está sendo preparado (leva 1 a 2 minutos depois de gerar). Tente de novo daqui a pouco.'); return false; }
+    if (!r.ok) throw new Error('Não consegui baixar o PDF (' + r.status + ').');
+    var bytes = new Uint8Array(await r.arrayBuffer()), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = String(it.nomeArquivo || 'contrato').replace(/\.docx$/i, '.pdf');
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return true;
+  }
+  // depois de gerar: espera o PDF ficar pronto e mostra o botão
+  function esperarPdf(it) {
+    var alvo = $('#pcPdfPronto'), tentativas = 0; if (!alvo) return;
+    alvo.innerHTML = '<span class="muted">Preparando o PDF (1 a 2 minutos)…</span>';
+    (async function vez() {
+      tentativas++;
+      var r = await gh('GET', pdfDe(it)).catch(function () { return { ok: false }; });
+      if (!$('#pcPdfPronto')) return;
+      if (r.ok) { alvo.innerHTML = '<button class="btn" type="button" id="pcPdfBaixar">Baixar PDF</button>'; $('#pcPdfBaixar').onclick = function () { baixarPdf(it); }; return; }
+      if (tentativas < 24) setTimeout(vez, 10000); else alvo.innerHTML = '<span class="muted">O PDF está demorando. Baixe depois em Contratos gerados → PDF.</span>';
+    })();
+  }
+
   // exclui: tira do registro, apaga o Word guardado e a linha da planilha Google (pelo ID na coluna Q)
   async function excluir(it) {
     var reg = await alterarJson('registro.json', function (o) { o = o || {}; o.contratos = (o.contratos || []).filter(function (x) { return x.id !== it.id; }); return o; }, { contratos: [] }, 'Registro: excluído o contrato de ' + ((it.dados && it.dados.nome) || ''));
     registro = reg.contratos; desenharLista();
-    try { var a = await gh('GET', it.arquivo); if (a.ok) { var sha = (await a.json()).sha; await gh('DELETE', it.arquivo, { message: 'Exclui contrato de parceiro (' + quem() + ')', sha: sha }); } } catch (e) { /* o registro já saiu */ }
+    for (var arq of [it.arquivo, pdfDe(it)]) {
+      try { var a = await gh('GET', arq); if (a.ok) { var sha = (await a.json()).sha; await gh('DELETE', arq, { message: 'Exclui contrato de parceiro (' + quem() + ')', sha: sha }); } } catch (e) { /* o registro já saiu */ }
+    }
     var g = window.PLAT && PLAT.google;
     if (g && g.conectado && g.conectado()) {
       try {
