@@ -26,6 +26,7 @@
 .vazio p{color:var(--muted);margin:0 auto;max-width:560px}
 </style>
 <link rel="stylesheet" href="embutido.css?v=1">
+<link rel="stylesheet" href="parceiros.css?v=1">
 </head>
 <body>
 <div class="wrap" id="telaApp">
@@ -40,14 +41,19 @@
        Para um tipo novo: inclua um cartão aqui (<button class="cartao-tipo" data-tipo="…">) e uma <section class="tipo" id="tipo-…" hidden> (ou uma página separada). -->
   <section id="inicio" aria-label="Tipos de contrato">
     <h2 class="tit-tipo">Qual contrato você vai fazer?</h2>
-    <div class="tipos"></div>
+    <div class="tipos"><button type="button" class="cartao-tipo" data-tipo="parceiros"><span class="ct-ini" aria-hidden="true">P</span><span><strong>Contratos de Parceiros</strong><small>Termo de Parceria Wattcoop: preencha os dados e o contrato sai pronto no Word</small></span><span class="ct-seta" aria-hidden="true">→</span></button></div>
     <div class="card vazio" id="semTipos">
       <strong>Nenhum tipo de contrato ainda</strong>
       <p>Cada tipo de contrato vai ter a sua própria página, com os dados que ele precisa. Ela aparece aqui como um cartão para clicar.</p>
     </div>
   </section>
+
+  <!-- Contratos de Parceiros (Wattcoop): demanda da Gabriela (04/12/2026) -->
+  <section class="tipo" id="tipo-parceiros" hidden></section>
 </div>
 
+<script src="docx-preencher.js?v=1"></script>
+<script src="parceiros.js?v=1"></script>
 <script>
 const tiposEl = document.querySelector(".tipos");
 function abrirTipo(t) {

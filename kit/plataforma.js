@@ -781,6 +781,7 @@
       cobranca: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9v.01M18 15v.01"/>',
       faturas: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
       ouvidorias: '<path d="M3 10v4l3 .5L14 19V5L6 9.5z"/><path d="M18 9a4 4 0 010 6M7 15l1 5h3l-1-4"/>',
+      contratos: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h4M14 18l3-3 1.5 1.5-3 3H14z"/>',
       distratos: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M10 12l5 5M15 12l-5 5"/>',
       auditoria: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8.5 11h5M11 8.5v5"/>',
       inicio: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',

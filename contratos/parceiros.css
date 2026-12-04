@@ -1,0 +1,42 @@
+/* Contratos de Parceiros (Wattcoop): formulário à esquerda, prévia do contrato à direita (como o gerador de ouvidorias) */
+.pc-lead{margin:6px 0 0;max-width:760px}
+.pc-abas{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.pc-abas button{font:600 14px var(--f-body);background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);cursor:pointer}
+.pc-abas button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.pc-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:900px){.pc-layout{grid-template-columns:1fr}}
+.pc-form{display:flex;flex-direction:column;gap:18px}
+.pc-grupo{border:0;padding:0;margin:0;display:grid;gap:10px}
+.pc-grupo legend{font-family:var(--f-display);font-weight:600;font-size:16px;padding:0;margin-bottom:8px}
+.pc-grade{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pc-grade .field:first-child:nth-last-child(odd),.pc-grade .field:only-child{grid-column:1/-1}
+@media (max-width:560px){.pc-grade{grid-template-columns:1fr}}
+.pc-ajuda{color:var(--muted);font-size:12.5px}
+.pc-acoes{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pc-msg{font-size:14px}
+.pc-msg.erro{border-radius:10px;padding:10px 14px;background:var(--warn-soft);color:var(--ink)}
+.pc-msg.erro b{color:var(--warn)}
+.pc-msg.ok{border-radius:10px;padding:10px 14px;background:var(--accent-soft)}
+.pc-previa{position:sticky;top:12px;font-size:14px;line-height:1.6}
+.pc-previa h3{font-family:var(--f-display);font-size:16px;margin:0 0 10px}
+.pc-previa p{margin:0 0 12px}
+.pc-previa mark,.card mark{background:#fff3a3;color:#2b2800;border-radius:3px;padding:0 2px}
+html.escuro .pc-previa mark,html.escuro .card mark{background:#5a5212;color:#fff6bf}
+.pc-falta{color:var(--muted);border-bottom:1px dashed var(--line);font-style:italic}
+.pc-topo-lista{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pc-topo-lista input{flex:1 1 260px}
+.pc-tabela-rolagem{overflow-x:auto}
+.pc-tabela{width:100%;border-collapse:collapse;font-size:14px}
+.pc-tabela th,.pc-tabela td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.pc-tabela th{font-size:12.5px;color:var(--muted);font-weight:600}
+.pc-tabela tr.pc-sem td{background:var(--warn-soft)}
+.pc-acoes-linha{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pc-acoes-linha .btn{padding:6px 10px;font-size:13px}
+.pc-enviar{cursor:pointer}
+#pcModelo h3{font-family:var(--f-display);margin:0 0 6px}
+#pcModelo h4{margin:18px 0 8px}
+#pcModelo select{min-width:200px}
+.cartao-tipo .ct-ini{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font:700 18px var(--f-display);background:var(--accent-soft);color:var(--accent)}
+.cartao-tipo strong{display:block;font-family:var(--f-display);font-size:17px}
+.cartao-tipo small{color:var(--muted)}
+.cartao-tipo .ct-seta{color:var(--accent);font-size:20px}
