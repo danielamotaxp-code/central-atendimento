@@ -497,7 +497,7 @@ a.btn-link { text-decoration: none; }
 .p-faixa-desc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: .86rem; color: #5a6a82; }
 .p-faixa-marca { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: 999px; font-size: .74rem; font-weight: 600; color: var(--m); background: color-mix(in srgb, var(--m) 10%, #fff); border: 1px solid color-mix(in srgb, var(--m) 28%, #fff); }
 .p-faixa-marca::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--m); }
-.p-faixa-marcadagua { position: absolute; right: 210px; top: 50%; transform: translateY(-50%) rotate(-8deg); width: 150px; height: 150px; color: var(--area, #1d4f9a); opacity: .07; pointer-events: none; }
+.p-faixa-marcadagua { position: absolute; right: 230px; top: 50%; transform: translateY(-50%) rotate(-8deg); width: 84px; height: 84px; color: var(--area, #1d4f9a); opacity: .07; pointer-events: none; }
 .p-faixa-marcadagua svg { width: 100%; height: 100%; stroke-width: 1.4; }
 .p-mod-topo { background: linear-gradient(100deg, #ffffff 55%, color-mix(in srgb, var(--area, #1d4f9a) 6%, #fff)); }
 .p-mod-topo::after { height: 4px; }
