@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="plataforma"></div>
-  <script src="kit/plataforma.js?v=39"></script>
+  <script src="kit/plataforma.js?v=40"></script>
   <script>
   /* Portal único: um login e um menu com todas as páginas.
      Cada página continua no próprio repositório; aqui só fica o acesso. */
@@ -29,6 +29,7 @@
       rodape: '© 2026 WeGen, SmartBen e WattWise · versão 1.0',
       registroAcessos: 'registros/acessos',
       novidades: [
+        ['07/12/2026', 'Faturas e Contratos também para WeGen e SmartBen (lado WeGen e SmartBen), com a troca WeGen | SmartBen no topo da página. Cada empresa com os próprios dados.'],
         ['04/12/2026', 'Central de Contratos: Contratos de Parceiros (Termo de Parceria Wattcoop) — preencha os dados e o contrato sai pronto no Word, registrado na planilha.'],
         ['04/12/2026', 'Central de Distratos: ao abrir, escolha o tipo de distrato. Tudo o que já existia está em Distratos de cancelamento. Nova página: Central de Contratos, no mesmo formato.'],
         ['01/12/2026', 'Ao entrar, escolha com quem vai trabalhar: WeGen e SmartBen ou WattWise. O menu e as páginas mostram só o lado escolhido (botão Trocar no alto do menu).'],
@@ -40,7 +41,7 @@
       ],
       letra: 'P',
       cor: '#111111',
-      versao: '39',
+      versao: '40',
       repoSite: R + 'central-atendimento',
       cofre: 'cofre.json',
       repoDados: R + 'central-atendimento-dados',
@@ -62,6 +63,8 @@
           google: true, src: '/cobranca-inadimplentes/app.html', repos: [R + 'cobranca-inadimplentes', R + 'cobranca-acessos'], usuarios: ['Daniela', 'Luis', 'Paula', 'Laura', 'Guilherme', 'Victor'] },
         { id: 'faturas', nome: 'Faturas e Contratos', descricao: 'Conferência semanal de faturas e contratos', marcas: ['wattwise'],
           google: true, src: '/faturas-contratos/app.html', repos: [R + 'faturas-contratos', R + 'faturas-contratos-acessos'], usuarios: ['Daniela', 'Paula', 'Ytala'] },
+        { id: 'faturas-ws', nome: 'Faturas e Contratos', descricao: 'Conferência semanal de faturas e contratos', marcas: ['wegen', 'smartben'],
+          google: true, src: '/faturas-contratos/app.html?lado=ws', repos: [R + 'faturas-contratos', R + 'faturas-contratos-acessos'], usuarios: ['Daniela', 'Paula', 'Ytala'] },
         { id: 'ouvidorias', nome: 'Ouvidorias Cemig', descricao: 'Gerar, enviar e registrar ouvidorias', marcas: ['wattwise'],
           google: true, src: '/ouvidorias-cemig/app.html', repos: [R + 'ouvidorias-cemig-dados'], usuarios: ['Daniela', 'Paula', 'Pedro', 'Victor', 'Ytala'] },
         { id: 'distratos', nome: 'Central de Distratos', descricao: 'Termos de distrato: cada tipo na sua página', marcas: ['wegen', 'smartben'],
