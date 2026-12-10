@@ -312,7 +312,7 @@
     var qual = e.data.de === 'ext-sicoob-dup' ? 'dup' : 'canc', x = ext[qual], m = e.data;
     if (m.acao === 'versao') { x.versao = m.versao; desenharExt(); }
     else if (m.acao === 'status') { x.st = m; desenharExt(); }
-    else if (m.acao === 'tela') { if (!m.ok) toast(m.msg || 'Abra Cobrança → Consulta → Boleto na aba do Sicoob.'); extMsg(TIPOS[qual === 'dup' ? 'duplicados' : 'cancelados'].canal, { acao: 'verificar' }); }
+    else if (m.acao === 'tela') { if (!m.ok && m.msg) toast(m.msg); extMsg(TIPOS[qual === 'dup' ? 'duplicados' : 'cancelados'].canal, { acao: 'verificar' }); }
     else if (m.acao === 'aberto') { setTimeout(function () { extMsg(e.data.de, { acao: 'verificar' }); }, 3000); }
     else if (m.acao === 'diagnostico') { var t = $('#vsDiag'); if (t) { t.hidden = false; t.value = JSON.stringify({ versao: m.versao, quadros: m.dados }, null, 1); t.select(); try { navigator.clipboard.writeText(t.value); toast('Diagnóstico copiado. Cole na conversa com o Claude.'); } catch (er) { /* seleciona */ } } }
     else if (rodando && rodando.qual === qual) tratarRodada(m);
@@ -332,33 +332,59 @@
     $('#vsArq').onchange = function () { if (this.files[0]) carregarExcel(this.files[0]); };
     desenharExt(); desenharNova(); desenharLista();
   }
+  var SICOOB_URL = 'https://ib.sicoob.com.br/', ultimaIda = 0, vigia = null;
+  function contaAtual() { return (aberta && aberta.conta) || CONTA_PADRAO; }
+  // bloco do Sicoob (passo 1 da lista e topo da verificação aberta): abrir para o login → entrar na conta → tela de consulta
   function desenharExt() {
-    var el = $('#vsExt'); if (!el) { desenharBarraExt(); return; }
     lerVersoes();
-    var T = TIPOS[tipo], x = E(), st = x.st || {}, html;
+    var T = TIPOS[tipo], x = E(), st = x.st || {}, pronto = !!(x.versao && st.form);
+    var bola = !x.versao ? 'ruim' : st.form ? 'ok' : st.logado ? 'meio' : 'ruim';
+    var txt = !x.versao ? 'Extensão não encontrada neste Chrome'
+      : !st.aba ? 'Sicoob fechado: clique em Abrir o Sicoob e faça o login'
+      : !st.logado ? 'Sicoob aberto, sem login: faça o login na aba do Sicoob (esta página percebe sozinha)'
+      : st.contas ? 'Logado na lista de contas: entrando na conta ' + contaAtual() + '…'
+      : !st.form ? 'Logado: abrindo Cobrança → Consulta → Boleto…'
+      : 'Pronto: Sicoob logado na tela de consulta de boleto';
+    var html = '<p class="vs-status"><span class="vs-bola ' + bola + '"></span>' + esc(txt) + (x.versao ? ' <small class="muted">(extensão ' + esc(x.versao) + ')</small>' : '') + '</p>' +
+      '<div class="vs-linha"><button class="btn' + (pronto || (st.logado && x.versao) ? ' ghost' : '') + ' peq" data-x="abrir">1 · Abrir o Sicoob para o login</button>' +
+      (x.versao ? '<button class="btn' + (st.logado && !st.form ? '' : ' ghost') + ' peq" data-x="tela"' + (st.logado && !st.form ? '' : ' disabled') + '>2 · Entrar na conta ' + esc(contaAtual()) + ' e abrir a consulta</button>' +
+        '<button class="btn ghost peq" data-x="verificar">Conferir de novo</button>' + ($('#vsExt') ? '<button class="btn ghost peq" data-x="diag" title="Se a extensão não conseguir ler o Sicoob, copie o diagnóstico e mande para o Claude">Diagnóstico</button>' : '') : '') + '</div>';
     if (!x.versao) {
-      html = '<p class="vs-status"><span class="vs-bola ruim"></span>Extensão não encontrada neste Chrome</p><p class="vs-dica"><b>Acabou de instalar?</b> Recarregue esta página (F5): o Chrome só liga a extensão nas páginas abertas depois da instalação.</p>' +
-        '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>';
+      html += '<p class="vs-dica"><b>Acabou de instalar?</b> Recarregue esta página (F5): o Chrome só liga a extensão nas páginas abertas depois da instalação.</p>' +
+        ($('#vsExt') ? '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>' : '<p class="vs-dica">Para instalar, volte para a lista (passo 1).</p>');
     } else {
-      var bola = st.form ? 'ok' : st.logado ? 'meio' : 'ruim';
-      var txt = !st.aba ? 'Sicoob não está aberto' : !st.logado ? 'Sicoob aberto, mas sem login (faça o login na aba do Sicoob)' : !st.form ? 'Logado — abra Cobrança → Consulta → Boleto' : 'Pronto: Sicoob logado na tela de consulta de boleto';
-      html = '<p class="vs-status"><span class="vs-bola ' + bola + '"></span>' + esc(txt) + ' <small class="muted">(extensão ' + esc(x.versao) + ')</small></p><div class="vs-linha">' +
-        '<button class="btn ghost peq" data-x="abrir">Abrir o Sicoob</button>' + (st.logado && !st.form ? '<button class="btn ghost peq" data-x="tela">Abrir a tela de consulta</button>' : '') +
-        '<button class="btn ghost peq" data-x="verificar">Conferir de novo</button><button class="btn ghost peq" data-x="diag" title="Se a extensão não conseguir ler o Sicoob, copie o diagnóstico e mande para o Claude">Diagnóstico</button></div>' +
-        '<p class="vs-dica">O login no Sicoob é sempre seu; a extensão só usa a aba já logada e só consulta (não dá baixa nem altera boletos).</p><textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
+      if (x.versao < '1.0.1') html += '<p class="note"><b>Há uma versão nova da extensão (1.0.1)</b>, que entra sozinha na conta e abre a consulta. <a href="' + T.zip + '" download>Baixe de novo</a>, descompacte por cima da pasta antiga e clique em ↻ (Recarregar) na extensão, em <code>chrome://extensions</code>.</p>';
+      html += '<p class="vs-dica">Você faz o login no Sicoob (senha e token são seus). Depois disso a extensão entra na conta ' + esc(contaAtual()) + ', abre a consulta de boleto e só consulta: não dá baixa nem altera boletos.</p>';
     }
-    el.innerHTML = html;
-    el.querySelectorAll('[data-x]').forEach(function (b) {
-      b.onclick = function () { var a = b.dataset.x; extMsg(T.canal, { acao: a === 'abrir' ? 'abrir' : a === 'tela' ? 'irParaBoleto' : a === 'diag' ? 'diagnostico' : 'verificar' }); if (a === 'verificar') toast('Conferindo a aba do Sicoob…'); };
+    if ($('#vsExt')) html += '<textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
+    ['#vsExt', '#vsExtMini'].forEach(function (sel) {
+      var el = $(sel); if (!el) return;
+      el.innerHTML = html;
+      el.querySelectorAll('[data-x]').forEach(function (b) {
+        b.onclick = function () {
+          var a = b.dataset.x;
+          if (a === 'abrir') return abrirSicoob();
+          if (a === 'tela') { ultimaIda = Date.now(); toast('Entrando na conta e abrindo a consulta de boleto…'); return extMsg(T.canal, { acao: 'irParaBoleto', conta: contaAtual() }); }
+          extMsg(T.canal, { acao: a === 'diag' ? 'diagnostico' : 'verificar' }); if (a === 'verificar') toast('Conferindo a aba do Sicoob…');
+        };
+      });
     });
+    // logado mas fora da tela de consulta: a extensão entra na conta e abre a consulta sozinha (uma vez a cada 25 s)
+    if (x.versao && st.logado && !st.form && !rodando && Date.now() - ultimaIda > 25000) { ultimaIda = Date.now(); extMsg(T.canal, { acao: 'irParaBoleto', conta: contaAtual() }); }
+    // enquanto não estiver pronto, confere sozinha a cada 3 s (percebe o login sem precisar clicar)
+    clearTimeout(vigia);
+    if (x.versao && !st.form && !rodando) vigia = setTimeout(function () { if (document.visibilityState === 'visible') extMsg(T.canal, { acao: 'verificar' }); }, 3000);
   }
-  function desenharBarraExt() {
-    var el = $('#vsExtMini'); if (!el) return;
-    lerVersoes(); var x = E(), st = x.st || {};
-    el.innerHTML = !x.versao ? '<span class="vs-bola ruim"></span>Extensão não encontrada. Acabou de instalar? Recarregue a página (F5). Se continuar, veja o passo 1 na lista.' :
-      '<span class="vs-bola ' + (st.form ? 'ok' : st.logado ? 'meio' : 'ruim') + '"></span>' + (st.form ? 'Sicoob pronto' : st.logado ? 'Sicoob logado — abra Cobrança → Consulta → Boleto' : st.aba ? 'Faça o login no Sicoob' : 'Abra o Sicoob e faça o login') +
-      ' <button class="btn ghost peq" data-x="abrir">Abrir o Sicoob</button>' + (st.logado && !st.form ? ' <button class="btn ghost peq" data-x="tela">Abrir a tela de consulta</button>' : '') + ' <button class="btn ghost peq" data-x="verificar">Conferir</button>';
-    el.querySelectorAll('[data-x]').forEach(function (b) { b.onclick = function () { var a = b.dataset.x; extMsg(TIPOS[tipo].canal, { acao: a === 'abrir' ? 'abrir' : a === 'tela' ? 'irParaBoleto' : 'verificar' }); }; });
+  function desenharBarraExt() { desenharExt(); }
+  // abre o Sicoob numa aba nova (o clique garante que o Chrome deixa abrir); se já houver aba do Sicoob, a extensão só mostra ela
+  function abrirSicoob() {
+    var x = E(), st = x.st || {};
+    if (x.versao && st.aba) { extMsg(TIPOS[tipo].canal, { acao: 'abrir' }); return; }
+    var w = null; try { w = window.open(SICOOB_URL, '_blank'); } catch (e) { /* bloqueado */ }
+    if (!w && x.versao) extMsg(TIPOS[tipo].canal, { acao: 'abrir' });
+    else if (!w) location.href = SICOOB_URL;
+    toast('Faça o login na aba do Sicoob. Esta página percebe sozinha quando terminar.');
+    if (x.versao) setTimeout(function () { extMsg(TIPOS[tipo].canal, { acao: 'verificar' }); }, 3000);
   }
 
   async function carregarExcel(arq) {
@@ -472,7 +498,7 @@
       painel.innerHTML = '<button class="voltar" id="vsVoltar" style="align-self:flex-start;font:600 14px var(--f-body);color:var(--accent);background:none;border:0;padding:0;cursor:pointer">← Verificações de ' + esc(T.nome.toLowerCase()) + '</button>' +
         '<section class="card" id="vsAberta" style="display:grid;gap:14px"><div class="vs-linha" style="justify-content:space-between"><div><h2 id="vsTit"></h2><div class="vs-dica" id="vsSub"></div></div>' +
         '<div class="vs-acoes"><a class="btn ghost peq" target="_blank" rel="noopener" id="vsLinkG">Abrir no Google</a><button class="btn ghost peq" id="vsAtual">Atualizar do Google</button></div></div>' +
-        '<p class="vs-status" id="vsExtMini"></p><div class="vs-linha" id="vsRodar"></div><div id="vsProg" hidden><div class="vs-barra"><i id="vsBarra"></i></div><p class="vs-dica" id="vsProgTxt"></p></div>' +
+        '<div id="vsExtMini"></div><div class="vs-linha" id="vsRodar"></div><div id="vsProg" hidden><div class="vs-barra"><i id="vsBarra"></i></div><p class="vs-dica" id="vsProgTxt"></p></div>' +
         '<div class="vs-resumo" id="vsResumo"></div><div class="vs-rolagem" id="vsTabela"></div></section>';
       $('#vsVoltar').onclick = function () { if (rodando && !confirm('A verificação está rodando. Voltar para a lista mesmo assim? (ela continua até você clicar em Parar)')) return; aberta = null; history.replaceState(null, '', '#' + tipo); desenhar(); };
       $('#vsAtual').onclick = recarregar;

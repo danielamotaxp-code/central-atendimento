@@ -24,7 +24,28 @@ function sicoobEstado() {
   var temCampo = /cpf\/cnpj pagador/.test(txt) && /nosso numero/.test(txt);
   var temBotao = Array.prototype.some.call(document.querySelectorAll('button,input[type=button],input[type=submit],a'), function (b) { return N(b.innerText || b.value) === 'consultar'; });
   var login = !!document.querySelector('input[type=password]');
-  return { url: location.href.slice(0, 200), topo: window === window.top, logado: /\bola,/.test(txt) || /\boperador\b/.test(txt), login: login, form: temCampo && temBotao };
+  var contas = /lista de contas/.test(txt) && /acessar conta/.test(txt);
+  return { url: location.href.slice(0, 200), topo: window === window.top, logado: contas || /\bola,/.test(txt) || /\boperador\b/.test(txt), contas: contas, login: login, form: temCampo && temBotao };
+}
+
+// na "Lista de contas" (logo depois do login), clica em "Acessar conta" na linha da conta pedida (ex.: 54.270-9)
+function sicoobEntrarConta(conta) {
+  function N(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function vis(e) { return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length)); }
+  var d = String(conta || '').replace(/\D/g, '');
+  var bots = Array.prototype.filter.call(document.querySelectorAll('a,button,[role=button],div,span'), function (e) { return vis(e) && N(e.innerText) === 'acessar conta'; });
+  bots.sort(function (a, b) { return a.querySelectorAll('*').length - b.querySelectorAll('*').length; });
+  for (var i = 0; i < bots.length; i++) {
+    var c = bots[i];
+    for (var k = 0; k < 8 && c; k++) {
+      c = c.parentElement; if (!c) break;
+      var t = N(c.innerText), qtd = (t.match(/acessar conta/g) || []).length;
+      if (qtd > 1) break; // passou da linha
+      if (d && t.replace(/\D/g, '').indexOf(d) >= 0) { (bots[i].closest('a,button,[role=button]') || bots[i]).click(); return { ok: true }; }
+    }
+  }
+  var busca = Array.prototype.find.call(document.querySelectorAll('input'), function (e) { return vis(e) && /buscar|pesquis/i.test(e.placeholder || ''); });
+  return { ok: false, msg: 'Não achei a conta ' + conta + ' na lista de contas do Sicoob' + (busca ? ' (confira se ela aparece na lista).' : '.') };
 }
 
 // abre Cobrança → Consulta → Boleto pelo menu do topo
@@ -284,7 +305,7 @@ function estadoAbas() {
         if (melhor && melhor.form) return melhor;
         return rodar({ tabId: aba.id, allFrames: true }, sicoobEstado).then(function (rs) {
           var est = { aba: aba, logado: false, login: false, form: false, frameId: null };
-          (rs || []).forEach(function (r) { var x = r.result || {}; if (x.logado) est.logado = true; if (x.login) est.login = true; if (x.form && est.frameId == null) { est.form = true; est.frameId = r.frameId; } });
+          (rs || []).forEach(function (r) { var x = r.result || {}; if (x.logado) est.logado = true; if (x.login) est.login = true; if (x.contas) est.contas = true; if (x.form && est.frameId == null) { est.form = true; est.frameId = r.frameId; } });
           if (est.form) est.logado = true;
           if (!melhor || (est.logado && !melhor.logado) || est.form) return est;
           return melhor;
@@ -301,7 +322,7 @@ chrome.runtime.onConnect.addListener(function (porta) {
   function status() {
     return estadoAbas().then(function (x) {
       x = x || {};
-      enviar({ acao: 'status', aba: !!x.aba, logado: !!x.logado, login: !!x.login, form: !!x.form, erro: x.erro || '' });
+      enviar({ acao: 'status', aba: !!x.aba, logado: !!x.logado, contas: !!x.contas && !x.form, login: !!x.login, form: !!x.form, erro: x.erro || '' });
       return x;
     }).catch(function (e) { enviar({ acao: 'status', aba: false, erro: e.message }); return {}; });
   }
@@ -318,7 +339,14 @@ chrome.runtime.onConnect.addListener(function (porta) {
       estadoAbas().then(function (x) {
         if (!x || !x.aba) return enviar({ acao: 'tela', ok: false, msg: 'Abra o Sicoob e faça o login primeiro.' });
         if (x.form) return enviar({ acao: 'tela', ok: true });
-        return rodar({ tabId: x.aba.id }, sicoobIrParaBoleto).then(function (r) {
+        if (!x.logado) return enviar({ acao: 'tela', ok: false, msg: 'Faça o login no Sicoob primeiro.' });
+        var conta = msg.conta || '';
+        var passo1 = x.contas ? rodar({ tabId: x.aba.id, allFrames: true }, sicoobEntrarConta, [conta]).then(function (rs) {
+          var ok = (rs || []).some(function (r) { return r.result && r.result.ok; });
+          if (!ok) { var m = (rs || []).map(function (r) { return r.result && r.result.msg; }).filter(Boolean)[0]; throw new Error(m || 'Não consegui entrar na conta ' + conta + '.'); }
+          return espera(5000);
+        }) : Promise.resolve();
+        return passo1.then(function () { return rodar({ tabId: x.aba.id }, sicoobIrParaBoleto); }).then(function (r) {
           var res = r && r[0] && r[0].result || { ok: false };
           return espera(2500).then(status).then(function (y) { enviar({ acao: 'tela', ok: !!(y && y.form), msg: (y && y.form) ? '' : (res.msg || 'Abra Cobrança → Consulta → Boleto na aba do Sicoob.') }); });
         });
