@@ -5,7 +5,7 @@ import json, os, zipfile, io
 from PIL import Image, ImageDraw, ImageFont
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSAO = '1.0.1'
+VERSAO = '1.0.2'
 VARIANTES = [
     ('duplicados', 'Wisecoop – Sicoob Duplicados', 'Confere no Sicoob (já logado) se os boletos da planilha estão em duplicidade, a pedido da plataforma (Verificação Sicoob).', (210, 60, 128), 'D'),
     ('cancelados', 'Wisecoop – Sicoob Cancelados', 'Confere no Sicoob (já logado) se os boletos abaixo de R$ 20,00 foram cancelados, a pedido da plataforma (Verificação Sicoob).', (194, 65, 12), 'C'),

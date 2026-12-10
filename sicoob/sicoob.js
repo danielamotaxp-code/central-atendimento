@@ -34,6 +34,13 @@
   function docPadrao(v) { var d = dig(v); if (!d) return ''; return d.length <= 11 ? ('00000000000' + d).slice(-11) : ('00000000000000' + d).slice(-14); }
   function fmtDoc(d) { d = docPadrao(d); return d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'); }
   function brl(n) { return isNaN(n) ? '' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+  // janela da consulta no Sicoob: 10 dias antes até 20 dias depois do vencimento do sistema
+  // (o boleto pode ter sido emitido com outro vencimento — ex.: sistema 10/12, Sicoob 17/12 — e a fatura do mês seguinte fica de fora)
+  function janela(venc) {
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(venc); if (!m) return null;
+    var d = Date.UTC(+m[3], +m[2] - 1, +m[1]), f = function (t) { var x = new Date(t); return p2(x.getUTCDate()) + '/' + p2(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); };
+    return { de: f(d - 10 * 864e5), ate: f(d + 20 * 864e5) };
+  }
   function mesInteiro(venc) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(venc); if (!m) return null; var ult = new Date(Date.UTC(+m[3], +m[2], 0)).getUTCDate(); return { de: '01/' + m[2] + '/' + m[3], ate: p2(ult) + '/' + m[2] + '/' + m[3] }; }
 
   // colunas da planilha do sistema (gateway) que a verificação usa
@@ -61,9 +68,9 @@
   // compara os boletos do Sicoob (do pagador, no mês) com UMA fatura da planilha
   function classificar(tipo, fat, boletos, esperados) {
     var lista = (boletos || []).map(function (b) { return { nosso: b.nosso || '', venc: dataBR(b.venc), valor: numero(b.valor), situacao: b.situacao || '', cat: categoria(b.situacao) }; });
-    var iguais = lista.filter(function (b) { return b.venc === fat.venc && Math.abs(b.valor - fat.valor) < 0.01; });
+    var iguais = lista.filter(function (b) { return Math.abs(b.valor - fat.valor) < 0.01; }); // mesmo valor, na janela do vencimento
     var outros = lista.filter(function (b) { return iguais.indexOf(b) < 0; });
-    var r = { iguais: iguais.length, nosso: iguais.map(function (b) { return b.nosso; }).join(', '), situacao: iguais.map(function (b) { return b.situacao || '—'; }).join(', '),
+    var r = { iguais: iguais.length, nosso: iguais.map(function (b) { return b.nosso + (b.venc && b.venc !== fat.venc ? ' (venc. ' + b.venc + ')' : ''); }).join(', '), situacao: iguais.map(function (b) { return b.situacao || '—'; }).join(', '),
       outros: outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || '—') + ')'; }).join('; ') };
     if (tipo === 'duplicados') {
       var ativos = iguais.filter(function (b) { return b.cat !== 'baixado'; }), pagos = iguais.filter(function (b) { return b.cat === 'pago'; }), max = Math.max(1, esperados || 1);
@@ -193,7 +200,7 @@
   function grupos(faturas) {
     var g = {}, out = [];
     faturas.forEach(function (f) {
-      var p = mesInteiro(f.venc); if (!f.doc || !p) return;
+      var p = janela(f.venc); if (!f.doc || !p) return;
       var id = f.doc + '|' + p.de;
       if (!g[id]) { g[id] = { id: id, doc: f.doc, de: p.de, ate: p.ate, faturas: [] }; out.push(g[id]); }
       g[id].faturas.push(f);
@@ -202,7 +209,7 @@
   }
 
   var nucleo = { N: N, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
-    filtrosDoExcel: filtrosDoExcel, lerExcel: lerExcel, montarLinhas: montarLinhas, faturasDaPlanilha: faturasDaPlanilha, grupos: grupos, mesInteiro: mesInteiro, NOVAS: NOVAS, colLetra: colLetra, precisaRegularizar: precisaRegularizar };
+    filtrosDoExcel: filtrosDoExcel, lerExcel: lerExcel, montarLinhas: montarLinhas, faturasDaPlanilha: faturasDaPlanilha, grupos: grupos, mesInteiro: mesInteiro, janela: janela, NOVAS: NOVAS, colLetra: colLetra, precisaRegularizar: precisaRegularizar };
   raiz.VSNucleo = nucleo;
   if (typeof document === 'undefined' || !document.getElementById('painel')) return;
 
@@ -210,9 +217,9 @@
   var REPO = 'danielamotaxp-code/central-atendimento-dados', PASTA = 'verificacao-sicoob', ABA = 'Verificação';
   var TIPOS = {
     duplicados: { nome: 'Boletos duplicados', canal: 'ext-sicoob-dup', ext: 'Wisecoop – Sicoob Duplicados', zip: 'extensao-sicoob-duplicados.zip',
-      oque: 'Para cada fatura da planilha, a extensão procura no Sicoob os boletos do mesmo pagador (CPF/CNPJ) no mês do vencimento. <b>Duplicado</b> = mais boletos ativos com o <b>mesmo vencimento e o mesmo valor</b> do que faturas no sistema.' },
+      oque: 'Para cada fatura da planilha, a extensão procura no Sicoob os boletos do mesmo pagador (CPF/CNPJ) com vencimento de 10 dias antes a 20 dias depois do vencimento do sistema. <b>Duplicado</b> = mais boletos ativos com o <b>mesmo valor</b> do que faturas no sistema (o vencimento no Sicoob pode ser outro: ex.: sistema 10/12, Sicoob 17/12).' },
     cancelados: { nome: 'Boletos cancelados', canal: 'ext-sicoob-canc', ext: 'Wisecoop – Sicoob Cancelados', zip: 'extensao-sicoob-cancelados.zip',
-      oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A extensão procura no Sicoob o boleto com o mesmo vencimento e valor: se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
+      oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A extensão procura no Sicoob o boleto do pagador com o mesmo valor (vencimento de 10 dias antes a 20 dias depois): se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
   };
   var CONTA_PADRAO = '54.270-9';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -353,7 +360,7 @@
       html += '<p class="vs-dica"><b>Acabou de instalar?</b> Recarregue esta página (F5): o Chrome só liga a extensão nas páginas abertas depois da instalação.</p>' +
         ($('#vsExt') ? '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>' : '<p class="vs-dica">Para instalar, volte para a lista (passo 1).</p>');
     } else {
-      if (x.versao < '1.0.1') html += '<p class="note"><b>Há uma versão nova da extensão (1.0.1)</b>, que entra sozinha na conta e abre a consulta. <a href="' + T.zip + '" download>Baixe de novo</a>, descompacte por cima da pasta antiga e clique em ↻ (Recarregar) na extensão, em <code>chrome://extensions</code>.</p>';
+      if (x.versao < '1.0.2') html += '<p class="note"><b>Há uma versão nova da extensão (1.0.2)</b>, que abre a consulta de boleto do jeito certo. <a href="' + T.zip + '" download>Baixe de novo</a>, descompacte por cima da pasta antiga e clique em ↻ (Recarregar) na extensão, em <code>chrome://extensions</code>.</p>';
       html += '<p class="vs-dica">Você faz o login no Sicoob (senha e token são seus). Depois disso a extensão entra na conta ' + esc(contaAtual()) + ', abre a consulta de boleto e só consulta: não dá baixa nem altera boletos.</p>';
     }
     html += '<textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
@@ -581,7 +588,7 @@
     if (!googleOk()) return toast('Conecte o Google no topo da página.');
     var alvo = faturas.filter(function (f) { return tudo || !f.resultado || nivelDe(f.resultado) === 'erro'; });
     var gs = grupos(alvo); if (!gs.length) return toast('Nada para verificar.');
-    var semData = alvo.filter(function (f) { return !mesInteiro(f.venc) || !f.doc; });
+    var semData = alvo.filter(function (f) { return !janela(f.venc) || !f.doc; });
     rodando = { qual: tipo === 'duplicados' ? 'dup' : 'canc', grupos: gs, porId: {}, pendentes: [], feitos: 0, problemas: 0, inicio: Date.now() };
     gs.forEach(function (g) { rodando.porId[g.id] = g; });
     if (semData.length) semData.forEach(function (f) { f.resultado = 'Erro: sem CPF/CNPJ ou vencimento'; rodando.pendentes.push(f); });

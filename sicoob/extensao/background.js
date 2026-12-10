@@ -7,6 +7,8 @@
  * Só consulta: não clica em baixa, prorrogação nem nada que altere boletos.
  */
 var SICOOB = 'https://ib.sicoob.com.br/';
+// tela Cobrança → Consulta → Boleto (vista ao vivo em 10/12/2026: página própria, fora do menu Angular)
+var CONSULTA = 'https://ib.sicoob.com.br/sicoobnet/pages/cobranca/boleto/consulta.xhtml';
 var parar = false, rodando = false, abaBoa = null;
 
 function abasSicoob() { return chrome.tabs.query({ url: ['https://*.sicoob.com.br/*'] }); }
@@ -228,7 +230,23 @@ function sicoobConsultar(p) {
     var cpf = campos(function (t) { return t === 'cpf/cnpj pagador' || t === 'cpf/cnpj do pagador'; }, 1);
     if (!cpf) return { erro: 'tela', msg: 'A tela Cobrança → Consulta → Boleto não está aberta na aba do Sicoob.' };
     var limpar = botao('limpar'); if (limpar) { limpar.click(); await dorme(500); }
-    if (p.conta) { var ct = campos(function (t) { return t === 'conta'; }, 1); if (ct && ct[0].tagName === 'SELECT' && !por(ct[0], p.conta)) return { erro: 'conta', msg: 'A conta ' + p.conta + ' não aparece na lista de contas da tela de consulta.' }; await dorme(300); }
+    if (p.conta) {
+      var ct = campos(function (t) { return t === 'conta'; }, 1);
+      if (ct && ct[0].tagName === 'SELECT' && !por(ct[0], p.conta)) {
+        // a conta é de outra empresa da lista: troca a Empresa e espera o Sicoob atualizar as contas
+        var emp = campos(function (t) { return t === 'empresa'; }, 1), achou = false;
+        if (emp && emp[0].tagName === 'SELECT') {
+          for (var ei = 0; ei < emp[0].options.length && !achou; ei++) {
+            emp[0].value = emp[0].options[ei].value; emp[0].dispatchEvent(new Event('change', { bubbles: true }));
+            await dorme(2500);
+            ct = campos(function (t) { return t === 'conta'; }, 1);
+            achou = !!(ct && por(ct[0], p.conta));
+          }
+        }
+        if (!achou) return { erro: 'conta', msg: 'A conta ' + p.conta + ' não aparece na lista de contas da tela de consulta.' };
+      }
+      await dorme(300);
+    }
     var ctr = campos(function (t) { return /^n.? ?contrato$/.test(t) || t === 'numero contrato' || t === 'contrato'; }, 1);
     if (ctr && ctr[0].tagName === 'SELECT' && (!ctr[0].value || /selecione/.test(N(ctr[0].options[ctr[0].selectedIndex] && ctr[0].options[ctr[0].selectedIndex].text)))) {
       var op = Array.prototype.find.call(ctr[0].options, function (o) { return o.value && !/selecione/.test(N(o.text)); });
@@ -315,6 +333,20 @@ function estadoAbas() {
   });
 }
 
+// abre a tela de consulta direto pelo endereço e espera ela aparecer (até 20 s)
+function abrirConsulta(tabId) {
+  return chrome.tabs.update(tabId, { url: CONSULTA }).then(function () {
+    var t0 = Date.now();
+    return (function esperar() {
+      return espera(1200).then(estadoAbas).then(function (y) {
+        if (y && y.form) return y;
+        if (Date.now() - t0 > 20000) return y;
+        return esperar();
+      });
+    })();
+  });
+}
+
 /* ======== conversa com a plataforma ======== */
 chrome.runtime.onConnect.addListener(function (porta) {
   if (porta.name !== 'sicoob') return;
@@ -346,9 +378,8 @@ chrome.runtime.onConnect.addListener(function (porta) {
           if (!ok) { var m = (rs || []).map(function (r) { return r.result && r.result.msg; }).filter(Boolean)[0]; throw new Error(m || 'Não consegui entrar na conta ' + conta + '.'); }
           return espera(5000);
         }) : Promise.resolve();
-        return passo1.then(function () { return rodar({ tabId: x.aba.id }, sicoobIrParaBoleto); }).then(function (r) {
-          var res = r && r[0] && r[0].result || { ok: false };
-          return espera(2500).then(status).then(function (y) { enviar({ acao: 'tela', ok: !!(y && y.form), msg: (y && y.form) ? '' : (res.msg || 'Abra Cobrança → Consulta → Boleto na aba do Sicoob.') }); });
+        return passo1.then(function () { return abrirConsulta(x.aba.id); }).then(function () {
+          return status().then(function (y) { enviar({ acao: 'tela', ok: !!(y && y.form), msg: (y && y.form) ? '' : 'Não consegui abrir Cobrança → Consulta → Boleto. Abra pelo menu do Sicoob.' }); });
         });
       }).catch(function (e) { enviar({ acao: 'tela', ok: false, msg: e.message }); });
     } else if (msg.acao === 'diagnostico') {
@@ -364,7 +395,9 @@ chrome.runtime.onConnect.addListener(function (porta) {
       estadoAbas().then(function (x) {
         if (!x || !x.aba) return enviar({ acao: 'fim', motivo: 'sem-aba' });
         if (!x.logado) return enviar({ acao: 'fim', motivo: 'login', parouEm: 0 });
-        if (!x.form) return enviar({ acao: 'fim', motivo: 'tela', parouEm: 0 });
+        return (x.form ? Promise.resolve(x) : abrirConsulta(x.aba.id)).then(function (y) {
+        if (!y || !y.form) return enviar({ acao: 'fim', motivo: 'tela', parouEm: 0 });
+        x = y;
         var alvo = { tabId: x.aba.id, frameIds: [x.frameId] }, i = 0;
         function umaVez(it) { return rodar(alvo, sicoobConsultar, [{ doc: it.doc, de: it.de, ate: it.ate, conta: conta }]).then(function (r) { return r && r[0] && r[0].result; }); }
         function naAba(it) {
@@ -395,6 +428,7 @@ chrome.runtime.onConnect.addListener(function (porta) {
           });
         }
         return proximo();
+        });
       }).catch(function (e) { enviar({ acao: 'fim', motivo: 'erro', msg: e.message }); })
         .then(function () { rodando = false; });
     }
