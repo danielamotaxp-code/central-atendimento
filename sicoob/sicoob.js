@@ -348,7 +348,7 @@
     var html = '<p class="vs-status"><span class="vs-bola ' + bola + '"></span>' + esc(txt) + (x.versao ? ' <small class="muted">(extensão ' + esc(x.versao) + ')</small>' : '') + '</p>' +
       '<div class="vs-linha"><button class="btn' + (pronto || (st.logado && x.versao) ? ' ghost' : '') + ' peq" data-x="abrir">1 · Abrir o Sicoob para o login</button>' +
       (x.versao ? '<button class="btn' + (st.logado && !st.form ? '' : ' ghost') + ' peq" data-x="tela"' + (st.logado && !st.form ? '' : ' disabled') + '>2 · Entrar na conta ' + esc(contaAtual()) + ' e abrir a consulta</button>' +
-        '<button class="btn ghost peq" data-x="verificar">Conferir de novo</button>' + ($('#vsExt') ? '<button class="btn ghost peq" data-x="diag" title="Se a extensão não conseguir ler o Sicoob, copie o diagnóstico e mande para o Claude">Diagnóstico</button>' : '') : '') + '</div>';
+        '<button class="btn ghost peq" data-x="verificar">Conferir de novo</button><button class="btn ghost peq" data-x="diag" title="Se a extensão não conseguir ler o Sicoob, copie o diagnóstico e mande para o Claude">Diagnóstico</button>' : '') + '</div>';
     if (!x.versao) {
       html += '<p class="vs-dica"><b>Acabou de instalar?</b> Recarregue esta página (F5): o Chrome só liga a extensão nas páginas abertas depois da instalação.</p>' +
         ($('#vsExt') ? '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>' : '<p class="vs-dica">Para instalar, volte para a lista (passo 1).</p>');
@@ -356,7 +356,7 @@
       if (x.versao < '1.0.1') html += '<p class="note"><b>Há uma versão nova da extensão (1.0.1)</b>, que entra sozinha na conta e abre a consulta. <a href="' + T.zip + '" download>Baixe de novo</a>, descompacte por cima da pasta antiga e clique em ↻ (Recarregar) na extensão, em <code>chrome://extensions</code>.</p>';
       html += '<p class="vs-dica">Você faz o login no Sicoob (senha e token são seus). Depois disso a extensão entra na conta ' + esc(contaAtual()) + ', abre a consulta de boleto e só consulta: não dá baixa nem altera boletos.</p>';
     }
-    if ($('#vsExt')) html += '<textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
+    html += '<textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
     ['#vsExt', '#vsExtMini'].forEach(function (sel) {
       var el = $(sel); if (!el) return;
       el.innerHTML = html;
