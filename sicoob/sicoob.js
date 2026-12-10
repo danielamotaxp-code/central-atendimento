@@ -1,0 +1,640 @@
+/*
+ * Verificação Sicoob (lado WattWise) — pedido da Daniela em 10/12/2026.
+ * Duas abas, cada uma com a sua extensão do Chrome:
+ *   Boletos duplicados  → extensão "Wisecoop – Sicoob Duplicados"  (canal ext-sicoob-dup)
+ *   Boletos cancelados  → extensão "Wisecoop – Sicoob Cancelados"  (canal ext-sicoob-canc)
+ * Fluxo: enviar a planilha (.xlsx, com o filtro que ela já tem) → criar a planilha no Google →
+ *   a extensão consulta cada pagador no Sicoob (aba já logada) → o resultado vai para a planilha Google →
+ *   nos boletos com problema, a equipe marca Regularizado / Não regularizado (na página ou na própria planilha).
+ * Lista das verificações: central-atendimento-dados/verificacao-sicoob/registro.json (para toda a equipe).
+ */
+(function (raiz) {
+  'use strict';
+
+  /* =================== núcleo (sem tela; testável) =================== */
+  var N = function (s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var dig = function (s) { return String(s == null ? '' : s).replace(/\D/g, ''); };
+  function numero(v) {
+    if (typeof v === 'number') return v;
+    var s = String(v == null ? '' : v).replace(/[^\d,.-]/g, '');
+    if (!s) return NaN;
+    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    return parseFloat(s);
+  }
+  function dataBR(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number' && v > 20000 && v < 80000) { var d = new Date(Math.round((v - 25569) * 864e5)); return p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(); }
+    var s = String(v).trim(), m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s);
+    if (m) return p2(m[1]) + '/' + p2(m[2]) + '/' + (m[3].length === 2 ? '20' + m[3] : m[3]);
+    return s;
+  }
+  function p2(n) { return ('0' + n).slice(-2); }
+  function docPadrao(v) { var d = dig(v); if (!d) return ''; return d.length <= 11 ? ('00000000000' + d).slice(-11) : ('00000000000000' + d).slice(-14); }
+  function fmtDoc(d) { d = docPadrao(d); return d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'); }
+  function brl(n) { return isNaN(n) ? '' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+  function mesInteiro(venc) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(venc); if (!m) return null; var ult = new Date(Date.UTC(+m[3], +m[2], 0)).getUTCDate(); return { de: '01/' + m[2] + '/' + m[3], ate: p2(ult) + '/' + m[2] + '/' + m[3] }; }
+
+  // colunas da planilha do sistema (gateway) que a verificação usa
+  var COLS = {
+    cliente: function (h) { return h === 'cliente'; },
+    instalacao: function (h) { return h === 'instalacao'; },
+    mes: function (h) { return /^mes ref/.test(h); },
+    doc: function (h) { return /^cpf/.test(h); },
+    valor: function (h) { return h === 'valor do boleto'; },
+    venc: function (h) { return /^data (de )?vencimento/.test(h); },
+    status: function (h) { return h === 'status da fatura'; }
+  };
+  function mapaCols(cab) {
+    var m = {}; cab.forEach(function (h, i) { var n = N(h); Object.keys(COLS).forEach(function (k) { if (m[k] == null && COLS[k](n)) m[k] = i; }); });
+    return m;
+  }
+
+  // situação do boleto no Sicoob
+  function categoria(sit) {
+    var s = N(sit);
+    if (/baixad|cancelad|exclu|devolvid|estornad|rejeitad/.test(s)) return 'baixado';
+    if (/liquidad|pago|quitad|recebid|compensad/.test(s)) return 'pago';
+    return 'aberto';
+  }
+  // compara os boletos do Sicoob (do pagador, no mês) com UMA fatura da planilha
+  function classificar(tipo, fat, boletos, esperados) {
+    var lista = (boletos || []).map(function (b) { return { nosso: b.nosso || '', venc: dataBR(b.venc), valor: numero(b.valor), situacao: b.situacao || '', cat: categoria(b.situacao) }; });
+    var iguais = lista.filter(function (b) { return b.venc === fat.venc && Math.abs(b.valor - fat.valor) < 0.01; });
+    var outros = lista.filter(function (b) { return iguais.indexOf(b) < 0; });
+    var r = { iguais: iguais.length, nosso: iguais.map(function (b) { return b.nosso; }).join(', '), situacao: iguais.map(function (b) { return b.situacao || '—'; }).join(', '),
+      outros: outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || '—') + ')'; }).join('; ') };
+    if (tipo === 'duplicados') {
+      var ativos = iguais.filter(function (b) { return b.cat !== 'baixado'; }), pagos = iguais.filter(function (b) { return b.cat === 'pago'; }), max = Math.max(1, esperados || 1);
+      if (ativos.length > max) { r.resultado = pagos.length > max ? 'Duplicado – pago mais de uma vez' : 'Duplicado'; r.nivel = 'ruim'; }
+      else if (ativos.length) { r.resultado = 'Sem duplicidade'; r.nivel = 'ok'; }
+      else if (iguais.length) { r.resultado = 'Só boleto baixado/cancelado'; r.nivel = 'meio'; }
+      else { r.resultado = 'Não encontrado no Sicoob'; r.nivel = 'meio'; }
+    } else {
+      var abertos = iguais.filter(function (b) { return b.cat === 'aberto'; }), pg = iguais.filter(function (b) { return b.cat === 'pago'; });
+      if (abertos.length) { r.resultado = 'NÃO cancelado no Sicoob (em aberto)'; r.nivel = 'ruim'; }
+      else if (pg.length) { r.resultado = 'Pago no Sicoob'; r.nivel = 'meio'; }
+      else if (iguais.length) { r.resultado = 'Cancelado no Sicoob ✓'; r.nivel = 'ok'; }
+      else { r.resultado = 'Sem boleto no Sicoob ✓'; r.nivel = 'ok'; }
+    }
+    return r;
+  }
+  function nivelDe(res) {
+    var s = N(res); if (!s) return '';
+    if (/^duplicado|^nao cancelado/.test(s)) return 'ruim';
+    if (/^sem duplicidade|✓/.test(s)) return 'ok';
+    if (/^erro/.test(s)) return 'erro';
+    return 'meio';
+  }
+  function precisaRegularizar(res) { var n = nivelDe(res); return n === 'ruim' || /^pago no sicoob/.test(N(res)); }
+
+  // filtro: [{ col, tipo: 'valores', valores: [...] } | { col, tipo: 'menor', valor: 20 }]
+  function passa(linha, filtros, cab) {
+    return filtros.every(function (f) {
+      var i = cab.indexOf(f.col); if (i < 0) return true;
+      var v = linha[i];
+      if (f.tipo === 'menor') return !isNaN(numero(v)) && numero(v) < f.valor;
+      if (f.tipo === 'maior') return !isNaN(numero(v)) && numero(v) > f.valor;
+      var t = v == null ? '' : String(v);
+      return f.valores.some(function (x) { return x === t || (x === '(vazio)' && t === ''); });
+    });
+  }
+  function textoFiltro(f) {
+    if (f.tipo === 'menor') return f.col + ' abaixo de ' + brl(f.valor);
+    if (f.tipo === 'maior') return f.col + ' acima de ' + brl(f.valor);
+    return f.col + ' = ' + (f.valores.length > 3 ? f.valores.slice(0, 3).join(', ') + ' e mais ' + (f.valores.length - 3) : f.valores.join(', '));
+  }
+
+  // lê os filtros que a planilha do Excel já tem (tabela ou filtro da aba)
+  async function filtrosDoExcel(bytes, cab, linhaCab) {
+    if (!raiz.JSZip) return [];
+    var zip = await raiz.JSZip.loadAsync(bytes), xmls = [];
+    Object.keys(zip.files).forEach(function (n) { if (/^xl\/(tables\/table\d+|worksheets\/sheet1)\.xml$/.test(n)) xmls.push(n); });
+    var out = [];
+    for (var k = 0; k < xmls.length; k++) {
+      var doc = new DOMParser().parseFromString(await zip.file(xmls[k]).async('string'), 'application/xml');
+      var af = doc.getElementsByTagName('autoFilter')[0]; if (!af) continue;
+      var ref = af.getAttribute('ref') || '', ini = /^([A-Z]+)/.exec(ref), c0 = ini ? colNum(ini[1]) : 0;
+      Array.prototype.forEach.call(af.getElementsByTagName('filterColumn'), function (fc) {
+        var col = cab[c0 + (+fc.getAttribute('colId'))]; if (!col) return;
+        var vals = Array.prototype.map.call(fc.getElementsByTagName('filter'), function (f) { return f.getAttribute('val'); });
+        if (fc.getElementsByTagName('filters')[0] && fc.getElementsByTagName('filters')[0].getAttribute('blank') === '1') vals.push('(vazio)');
+        if (vals.length) out.push({ col: col, tipo: 'valores', valores: vals });
+        Array.prototype.forEach.call(fc.getElementsByTagName('customFilter'), function (cf) {
+          var op = cf.getAttribute('operator'), v = parseFloat(cf.getAttribute('val'));
+          if (isNaN(v)) return;
+          if (op === 'lessThan' || op === 'lessThanOrEqual') out.push({ col: col, tipo: 'menor', valor: v + (op === 'lessThanOrEqual' ? 0.001 : 0) });
+          if (op === 'greaterThan' || op === 'greaterThanOrEqual') out.push({ col: col, tipo: 'maior', valor: v - (op === 'greaterThanOrEqual' ? 0.001 : 0) });
+        });
+      });
+      if (out.length) break; // a tabela manda; o filtro da aba só se não houver tabela
+    }
+    return out;
+  }
+  function colNum(l) { var n = 0; for (var i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n - 1; }
+  function colLetra(n) { var s = ''; n++; while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+
+  // lê o Excel: acha a linha de títulos (Cliente, CPF / CNPJ…) e devolve { cab, linhas }
+  function lerExcel(bytes) {
+    var wb = raiz.XLSX.read(bytes, { type: 'array' });
+    for (var s = 0; s < wb.SheetNames.length; s++) {
+      var m = raiz.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[s]], { header: 1, raw: true, defval: null, blankrows: false });
+      for (var i = 0; i < Math.min(m.length, 15); i++) {
+        var cab = (m[i] || []).map(function (c) { return c == null ? '' : String(c).trim(); }), mc = mapaCols(cab);
+        if (mc.doc != null && mc.valor != null && mc.venc != null) {
+          var linhas = m.slice(i + 1).filter(function (l) { return l && l.some(function (c) { return c != null && c !== ''; }); }).map(function (l) {
+            var x = cab.map(function (_, j) { return l[j] == null ? '' : l[j]; });
+            if (mc.venc != null) x[mc.venc] = dataBR(x[mc.venc]);
+            if (mc.doc != null && x[mc.doc] !== '') x[mc.doc] = docPadrao(x[mc.doc]);
+            return x;
+          });
+          return { aba: wb.SheetNames[s], cab: cab, linhaCab: i, linhas: linhas };
+        }
+      }
+    }
+    throw new Error('Não achei na planilha as colunas "CPF / CNPJ", "Valor do Boleto" e "Data Vencimento Boleto". Use a planilha de faturas do sistema (gateway).');
+  }
+
+  // colunas novas da planilha Google (antes das colunas do sistema)
+  var NOVAS = ['Resultado Sicoob', 'Regularização', 'Observação', 'Boletos iguais no Sicoob', 'Faturas iguais no sistema', 'Nosso número (Sicoob)', 'Situação no Sicoob', 'Outros boletos do pagador no mês', 'Verificado em', 'Regularizado por', 'Chave (não alterar)'];
+  var C = { res: 0, reg: 1, obs: 2, iguais: 3, esperados: 4, nosso: 5, sit: 6, outros: 7, quando: 8, por: 9, chave: 10 };
+  var OPCOES_REG = ['Regularizado', 'Não regularizado'];
+
+  // monta as linhas da planilha Google a partir do Excel filtrado
+  function montarLinhas(ex, filtros) {
+    var mc = mapaCols(ex.cab), sel = ex.linhas.filter(function (l) { return passa(l, filtros, ex.cab); });
+    // quantas faturas (não canceladas) do sistema têm o mesmo pagador, vencimento e valor: é o número certo de boletos
+    var conta = {};
+    ex.linhas.forEach(function (l) { if (mc.status != null && N(l[mc.status]) === 'cancelado') return; var k = l[mc.doc] + '|' + l[mc.venc] + '|' + numero(l[mc.valor]).toFixed(2); conta[k] = (conta[k] || 0) + 1; });
+    var usadas = {};
+    var linhas = sel.map(function (l) {
+      var base = [l[mc.instalacao], l[mc.mes], l[mc.venc], numero(l[mc.valor]).toFixed(2), l[mc.doc]].join('|'), ch = base;
+      usadas[base] = (usadas[base] || 0) + 1; if (usadas[base] > 1) ch = base + '#' + usadas[base];
+      var nova = NOVAS.map(function () { return ''; });
+      nova[C.esperados] = conta[l[mc.doc] + '|' + l[mc.venc] + '|' + numero(l[mc.valor]).toFixed(2)] || 1;
+      nova[C.chave] = ch;
+      return nova.concat(l.map(function (v) { return v === null ? '' : v; }));
+    });
+    return { cab: NOVAS.concat(ex.cab), linhas: linhas };
+  }
+
+  // da planilha Google (valores lidos) para a lista de faturas da tela
+  function faturasDaPlanilha(valores) {
+    var cab = (valores[0] || []).map(String), mc = mapaCols(cab.slice(NOVAS.length)), o = NOVAS.length;
+    var ic = {}; Object.keys(C).forEach(function (k) { ic[k] = cab.indexOf(NOVAS[C[k]]); if (ic[k] < 0) ic[k] = C[k]; });
+    return valores.slice(1).map(function (l, i) {
+      var g = function (j) { return j == null || j < 0 ? '' : (l[j] == null ? '' : String(l[j])); };
+      return { linha: i + 2, chave: g(ic.chave), cliente: g(o + mc.cliente), inst: g(o + mc.instalacao), mes: g(o + mc.mes), doc: docPadrao(g(o + mc.doc)), venc: dataBR(g(o + mc.venc)),
+        valor: numero(g(o + mc.valor)), esperados: +g(ic.esperados) || 1, resultado: g(ic.res), reg: g(ic.reg), obs: g(ic.obs), iguais: g(ic.iguais), nosso: g(ic.nosso), sit: g(ic.sit), outros: g(ic.outros), quando: g(ic.quando), por: g(ic.por) };
+    }).filter(function (f) { return f.chave || f.doc; });
+  }
+  // consultas ao Sicoob: uma por pagador e mês de vencimento
+  function grupos(faturas) {
+    var g = {}, out = [];
+    faturas.forEach(function (f) {
+      var p = mesInteiro(f.venc); if (!f.doc || !p) return;
+      var id = f.doc + '|' + p.de;
+      if (!g[id]) { g[id] = { id: id, doc: f.doc, de: p.de, ate: p.ate, faturas: [] }; out.push(g[id]); }
+      g[id].faturas.push(f);
+    });
+    return out;
+  }
+
+  var nucleo = { N: N, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
+    filtrosDoExcel: filtrosDoExcel, lerExcel: lerExcel, montarLinhas: montarLinhas, faturasDaPlanilha: faturasDaPlanilha, grupos: grupos, mesInteiro: mesInteiro, NOVAS: NOVAS, colLetra: colLetra, precisaRegularizar: precisaRegularizar };
+  raiz.VSNucleo = nucleo;
+  if (typeof document === 'undefined' || !document.getElementById('painel')) return;
+
+  /* =================== tela =================== */
+  var REPO = 'danielamotaxp-code/central-atendimento-dados', PASTA = 'verificacao-sicoob', ABA = 'Verificação';
+  var TIPOS = {
+    duplicados: { nome: 'Boletos duplicados', canal: 'ext-sicoob-dup', ext: 'Wisecoop – Sicoob Duplicados', zip: 'extensao-sicoob-duplicados.zip',
+      oque: 'Para cada fatura da planilha, a extensão procura no Sicoob os boletos do mesmo pagador (CPF/CNPJ) no mês do vencimento. <b>Duplicado</b> = mais boletos ativos com o <b>mesmo vencimento e o mesmo valor</b> do que faturas no sistema.' },
+    cancelados: { nome: 'Boletos cancelados', canal: 'ext-sicoob-canc', ext: 'Wisecoop – Sicoob Cancelados', zip: 'extensao-sicoob-cancelados.zip',
+      oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A extensão procura no Sicoob o boleto com o mesmo vencimento e valor: se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
+  };
+  var CONTA_PADRAO = '54.270-9';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var painel = $('#painel');
+  var tipo = /cancel/.test(location.hash) ? 'cancelados' : 'duplicados';
+  var registro = [], excel = null, filtros = [], aberta = null, faturas = [], filtroTela = 'problema', ext = { dup: {}, canc: {} }, rodando = null;
+
+  function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5000); }
+  function quem() { return (raiz.PLAT && PLAT.usuario && PLAT.usuario.nome) || 'equipe'; }
+  function agora() { var d = new Date(); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function E() { return ext[tipo === 'duplicados' ? 'dup' : 'canc']; }
+
+  /* ---------- GitHub (lista das verificações) ---------- */
+  function token() { return raiz.PLAT && PLAT.token; }
+  function urlGh(arq) { return 'https://api.github.com/repos/' + REPO + '/contents/' + (PASTA + '/' + arq).split('/').map(encodeURIComponent).join('/'); }
+  function b64Texto(t) { var b = new TextEncoder().encode(t), s = ''; for (var i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+  async function lerJson(arq, padrao) {
+    var r = await fetch(urlGh(arq) + '?t=' + Date.now(), { cache: 'no-store', headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json' } });
+    if (r.status === 404) return { valor: padrao, sha: null };
+    if (!r.ok) throw new Error('Não consegui ler a lista de verificações (' + r.status + ').');
+    var j = await r.json(), txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, '')), function (c) { return c.charCodeAt(0); }));
+    return { valor: txt ? JSON.parse(txt) : padrao, sha: j.sha };
+  }
+  async function alterarRegistro(fn, msg) {
+    for (var t = 0; t < 4; t++) {
+      var a = await lerJson('registro.json', []), novo = fn(a.valor);
+      var r = await fetch(urlGh('registro.json'), { method: 'PUT', headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msg + ' (' + quem() + ')', content: b64Texto(JSON.stringify(novo, null, 1) + '\n'), sha: a.sha || undefined }) });
+      if (r.ok) { registro = novo; return novo; }
+      if ((r.status === 409 || r.status === 422) && t < 3) { await new Promise(function (ok) { setTimeout(ok, 600 * (t + 1)); }); continue; }
+      throw new Error('Não consegui salvar a lista de verificações (' + r.status + ').');
+    }
+  }
+
+  /* ---------- Google Planilhas ---------- */
+  function G() { return raiz.PLAT && PLAT.google; }
+  function googleOk() { var g = G(); return !!(g && g.conectado && g.conectado()); }
+  async function api(metodo, caminho, corpo) {
+    var g = G(), t = g && g.token && g.token();
+    if (!t) throw new Error('Conecte o Google (botão no topo da página) e tente de novo.');
+    var r = await fetch('https://sheets.googleapis.com/v4/spreadsheets' + caminho, { method: metodo, headers: Object.assign({ Authorization: 'Bearer ' + t }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined });
+    if (!r.ok) { var m = ''; try { m = (await r.json()).error.message; } catch (e) { /* sem corpo */ } throw new Error('Google Planilhas: ' + (m || r.status)); }
+    return r.json();
+  }
+  function intervalo(a) { return encodeURIComponent("'" + ABA + "'!" + a); }
+  async function criarNoGoogle(nome, dados) {
+    var ncol = dados.cab.length, nlin = dados.linhas.length + 1;
+    var p = await api('POST', '', { properties: { title: nome, locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
+      sheets: [{ properties: { title: ABA, gridProperties: { rowCount: Math.max(nlin + 10, 50), columnCount: ncol, frozenRowCount: 1, frozenColumnCount: 3 } } }] });
+    var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId, todas = [dados.cab].concat(dados.linhas);
+    for (var i = 0; i < todas.length; i += 2000) {
+      await api('PUT', '/' + id + '/values/' + intervalo('A' + (i + 1)) + '?valueInputOption=RAW', { values: todas.slice(i, i + 2000) });
+    }
+    var cor = function (h) { return { red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255, blue: parseInt(h.slice(4, 6), 16) / 255 }; };
+    var faixa = function (c0, c1) { return { sheetId: sid, startRowIndex: 1, endRowIndex: nlin, startColumnIndex: c0, endColumnIndex: c1 }; };
+    var regra = function (col, texto, fundo, letra, tipoCond) { return { addConditionalFormatRule: { index: 0, rule: { ranges: [faixa(col, col + 1)], booleanRule: { condition: { type: tipoCond || 'TEXT_CONTAINS', values: [{ userEnteredValue: texto }] }, format: { backgroundColor: cor(fundo), textFormat: { foregroundColor: cor(letra), bold: true } } } } } }; };
+    var pedidos = [
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: NOVAS.length }, cell: { userEnteredFormat: { backgroundColor: cor('d23c80'), textFormat: { bold: true, foregroundColor: cor('ffffff') }, wrapStrategy: 'WRAP', verticalAlignment: 'MIDDLE' } }, fields: 'userEnteredFormat(backgroundColor,textFormat,wrapStrategy,verticalAlignment)' } },
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: NOVAS.length, endColumnIndex: ncol }, cell: { userEnteredFormat: { backgroundColor: cor('e8eaf0'), textFormat: { bold: true }, wrapStrategy: 'WRAP', verticalAlignment: 'MIDDLE' } }, fields: 'userEnteredFormat(backgroundColor,textFormat,wrapStrategy,verticalAlignment)' } },
+      { repeatCell: { range: faixa(C.reg, C.obs + 1), cell: { userEnteredFormat: { backgroundColor: cor('fff8e1') } }, fields: 'userEnteredFormat.backgroundColor' } },
+      { setDataValidation: { range: faixa(C.reg, C.reg + 1), rule: { condition: { type: 'ONE_OF_LIST', values: OPCOES_REG.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } },
+      regra(C.res, 'Duplicado', 'fde8e6', 'b42318'), regra(C.res, 'NÃO cancelado', 'fde8e6', 'b42318'), regra(C.res, 'Pago no Sicoob', 'fdf0dc', 'a15c00'),
+      regra(C.res, 'Não encontrado', 'fdf0dc', 'a15c00'), regra(C.res, 'Só boleto', 'fdf0dc', 'a15c00'), regra(C.res, 'Sem duplicidade', 'e3f4ea', '0f7a3d'), regra(C.res, '✓', 'e3f4ea', '0f7a3d'), regra(C.res, 'Erro', 'eceef4', '3c4463'),
+      regra(C.reg, 'Não regularizado', 'fde8e6', 'b42318', 'TEXT_EQ'), regra(C.reg, 'Regularizado', 'e3f4ea', '0f7a3d', 'TEXT_EQ'),
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 230 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 1, endIndex: 3 }, properties: { pixelSize: 170 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: C.outros, endIndex: C.outros + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: C.chave, endIndex: C.chave + 1 }, properties: { hiddenByUser: true }, fields: 'hiddenByUser' } },
+      { setBasicFilter: { filter: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: nlin, startColumnIndex: 0, endColumnIndex: ncol } } } }
+    ];
+    await api('POST', '/' + id + ':batchUpdate', { requests: pedidos });
+    return { id: id, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
+  }
+  async function lerPlanilha(id) {
+    var j = await api('GET', '/' + id + '/values/' + intervalo('A1:ZZ') + '?valueRenderOption=FORMATTED_VALUE');
+    return j.values || [];
+  }
+  async function gravarCelulas(id, dados) { // dados: [{ range: 'A5', values: [[...]] }]
+    if (!dados.length) return;
+    await api('POST', '/' + id + '/values:batchUpdate', { valueInputOption: 'RAW', data: dados.map(function (d) { return { range: "'" + ABA + "'!" + d.range, values: d.values }; }) });
+  }
+  // relê a coluna Chave para achar a linha certa (a planilha pode ter sido ordenada no Google)
+  async function linhasPorChave(id) {
+    var j = await api('GET', '/' + id + '/values/' + intervalo(colLetra(C.chave) + '1:' + colLetra(C.chave)));
+    var m = {}; (j.values || []).forEach(function (l, i) { if (i && l[0]) m[l[0]] = i + 1; }); return m;
+  }
+
+  /* ---------- extensões ---------- */
+  function extMsg(canal, m) { window.postMessage(Object.assign({ para: canal }, m), location.origin); }
+  function lerVersoes() {
+    ext.dup.versao = document.documentElement.getAttribute('data-ext-sicoob-dup') || ext.dup.versao || '';
+    ext.canc.versao = document.documentElement.getAttribute('data-ext-sicoob-canc') || ext.canc.versao || '';
+  }
+  window.addEventListener('message', function (e) {
+    if (e.source !== window || !e.data || (e.data.de !== 'ext-sicoob-dup' && e.data.de !== 'ext-sicoob-canc')) return;
+    var qual = e.data.de === 'ext-sicoob-dup' ? 'dup' : 'canc', x = ext[qual], m = e.data;
+    if (m.acao === 'versao') { x.versao = m.versao; desenharExt(); }
+    else if (m.acao === 'status') { x.st = m; desenharExt(); }
+    else if (m.acao === 'tela') { if (!m.ok) toast(m.msg || 'Abra Cobrança → Consulta → Boleto na aba do Sicoob.'); extMsg(TIPOS[qual === 'dup' ? 'duplicados' : 'cancelados'].canal, { acao: 'verificar' }); }
+    else if (m.acao === 'aberto') { setTimeout(function () { extMsg(e.data.de, { acao: 'verificar' }); }, 3000); }
+    else if (m.acao === 'diagnostico') { var t = $('#vsDiag'); if (t) { t.hidden = false; t.value = JSON.stringify({ versao: m.versao, quadros: m.dados }, null, 1); t.select(); try { navigator.clipboard.writeText(t.value); toast('Diagnóstico copiado. Cole na conversa com o Claude.'); } catch (er) { /* seleciona */ } } }
+    else if (rodando && rodando.qual === qual) tratarRodada(m);
+  });
+  function verificarExt() { lerVersoes(); extMsg(TIPOS[tipo].canal, { acao: 'versao' }); extMsg(TIPOS[tipo].canal, { acao: 'verificar' }); }
+
+  /* ---------- desenho ---------- */
+  function desenhar() {
+    document.querySelectorAll('.vs-abas [data-tipo]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tipo === tipo)); });
+    var T = TIPOS[tipo];
+    if (aberta) return desenharAberta();
+    painel.innerHTML =
+      '<section class="card vs-passo"><span class="vs-num">1</span><div><h2>Extensão “' + esc(T.ext) + '”</h2><p class="vs-dica">' + T.oque + '</p><div id="vsExt"></div></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Nova verificação</h2><p class="vs-dica">Envie a planilha de faturas do sistema (.xlsx). O filtro que ela já tem é usado; você pode tirar ou acrescentar filtros aqui. A planilha vira uma planilha do Google com as colunas da verificação no começo.</p>' +
+        '<div class="vs-linha"><input type="file" id="vsArq" accept=".xlsx,.xls"></div><div id="vsNova"></div></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Verificações de ' + esc(T.nome.toLowerCase()) + '</h2><p class="vs-dica">Abra uma verificação para rodar a extensão e marcar o que foi regularizado.</p><div class="vs-lista" id="vsLista"></div></div></section>';
+    $('#vsArq').onchange = function () { if (this.files[0]) carregarExcel(this.files[0]); };
+    desenharExt(); desenharNova(); desenharLista();
+  }
+  function desenharExt() {
+    var el = $('#vsExt'); if (!el) { desenharBarraExt(); return; }
+    lerVersoes();
+    var T = TIPOS[tipo], x = E(), st = x.st || {}, html;
+    if (!x.versao) {
+      html = '<p class="vs-status"><span class="vs-bola ruim"></span>Extensão não instalada neste Chrome</p>' +
+        '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>';
+    } else {
+      var bola = st.form ? 'ok' : st.logado ? 'meio' : 'ruim';
+      var txt = !st.aba ? 'Sicoob não está aberto' : !st.logado ? 'Sicoob aberto, mas sem login (faça o login na aba do Sicoob)' : !st.form ? 'Logado — abra Cobrança → Consulta → Boleto' : 'Pronto: Sicoob logado na tela de consulta de boleto';
+      html = '<p class="vs-status"><span class="vs-bola ' + bola + '"></span>' + esc(txt) + ' <small class="muted">(extensão ' + esc(x.versao) + ')</small></p><div class="vs-linha">' +
+        '<button class="btn ghost peq" data-x="abrir">Abrir o Sicoob</button>' + (st.logado && !st.form ? '<button class="btn ghost peq" data-x="tela">Abrir a tela de consulta</button>' : '') +
+        '<button class="btn ghost peq" data-x="verificar">Conferir de novo</button><button class="btn ghost peq" data-x="diag" title="Se a extensão não conseguir ler o Sicoob, copie o diagnóstico e mande para o Claude">Diagnóstico</button></div>' +
+        '<p class="vs-dica">O login no Sicoob é sempre seu; a extensão só usa a aba já logada e só consulta (não dá baixa nem altera boletos).</p><textarea class="vs-diag" id="vsDiag" hidden readonly></textarea>';
+    }
+    el.innerHTML = html;
+    el.querySelectorAll('[data-x]').forEach(function (b) {
+      b.onclick = function () { var a = b.dataset.x; extMsg(T.canal, { acao: a === 'abrir' ? 'abrir' : a === 'tela' ? 'irParaBoleto' : a === 'diag' ? 'diagnostico' : 'verificar' }); if (a === 'verificar') toast('Conferindo a aba do Sicoob…'); };
+    });
+  }
+  function desenharBarraExt() {
+    var el = $('#vsExtMini'); if (!el) return;
+    lerVersoes(); var x = E(), st = x.st || {};
+    el.innerHTML = !x.versao ? '<span class="vs-bola ruim"></span>Extensão não instalada (veja o passo 1 na lista)' :
+      '<span class="vs-bola ' + (st.form ? 'ok' : st.logado ? 'meio' : 'ruim') + '"></span>' + (st.form ? 'Sicoob pronto' : st.logado ? 'Sicoob logado — abra Cobrança → Consulta → Boleto' : st.aba ? 'Faça o login no Sicoob' : 'Abra o Sicoob e faça o login') +
+      ' <button class="btn ghost peq" data-x="abrir">Abrir o Sicoob</button>' + (st.logado && !st.form ? ' <button class="btn ghost peq" data-x="tela">Abrir a tela de consulta</button>' : '') + ' <button class="btn ghost peq" data-x="verificar">Conferir</button>';
+    el.querySelectorAll('[data-x]').forEach(function (b) { b.onclick = function () { var a = b.dataset.x; extMsg(TIPOS[tipo].canal, { acao: a === 'abrir' ? 'abrir' : a === 'tela' ? 'irParaBoleto' : 'verificar' }); }; });
+  }
+
+  async function carregarExcel(arq) {
+    var el = $('#vsNova'); el.innerHTML = '<p class="muted">Lendo a planilha…</p>';
+    try {
+      var bytes = new Uint8Array(await arq.arrayBuffer());
+      excel = lerExcel(bytes); excel.arquivo = arq.name;
+      filtros = await filtrosDoExcel(bytes, excel.cab, excel.linhaCab).catch(function () { return []; });
+      excel.filtrosOriginais = filtros.length;
+      var cv = excel.cab[mapaCols(excel.cab).valor];
+      if (tipo === 'cancelados' && !filtros.some(function (f) { return f.col === cv && f.tipo === 'menor'; })) filtros.push({ col: cv, tipo: 'menor', valor: 20 });
+      desenharNova();
+    } catch (e) { excel = null; el.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
+  }
+  function desenharNova() {
+    var el = $('#vsNova'); if (!el) return;
+    if (!excel) { el.innerHTML = ''; return; }
+    var sel = excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); }), hoje = new Date();
+    var nomePadrao = 'Verificação Sicoob – ' + TIPOS[tipo].nome + ' – ' + p2(hoje.getDate()) + '-' + p2(hoje.getMonth() + 1) + '-' + hoje.getFullYear();
+    el.innerHTML = '<div style="margin-top:12px;display:grid;gap:12px">' +
+      '<p class="vs-total">' + esc(excel.arquivo) + ': ' + excel.linhas.length.toLocaleString('pt-BR') + ' linhas · com o filtro: <b>' + sel.length.toLocaleString('pt-BR') + '</b> para verificar</p>' +
+      '<div><label>Filtro' + (excel.filtrosOriginais ? ' (veio da planilha)' : '') + '</label><div class="vs-chips" id="vsChips">' +
+        (filtros.length ? filtros.map(function (f, i) { return '<span class="vs-chip">' + esc(textoFiltro(f)) + '<button type="button" data-tira="' + i + '" aria-label="Tirar filtro">×</button></span>'; }).join('') : '<span class="muted">Sem filtro: todas as linhas.</span>') +
+        '<button class="btn ghost peq" type="button" id="vsMaisFiltro">+ Filtro</button></div><div id="vsFiltroNovo"></div></div>' +
+      '<div class="vs-linha"><div class="field"><label for="vsNome">Nome da verificação</label><input id="vsNome" value="' + esc(nomePadrao) + '"></div>' +
+        '<div class="field" style="flex:0 1 180px"><label for="vsConta">Conta no Sicoob</label><input id="vsConta" value="' + esc(CONTA_PADRAO) + '"></div></div>' +
+      '<div class="vs-linha"><button class="btn" id="vsCriar"' + (sel.length ? '' : ' disabled') + '>Criar no Google</button>' + (googleOk() ? '' : '<span class="vs-dica">Precisa do Google conectado (botão no topo da página).</span>') +
+        (sel.length > 3000 ? '<span class="vs-dica">São muitas linhas: no Sicoob leva uns 5 segundos por pagador.</span>' : '') + '</div><div id="vsCriarMsg"></div></div>';
+    el.querySelectorAll('[data-tira]').forEach(function (b) { b.onclick = function () { filtros.splice(+b.dataset.tira, 1); desenharNova(); }; });
+    $('#vsMaisFiltro').onclick = novoFiltro;
+    $('#vsCriar').onclick = criar;
+  }
+  function novoFiltro() {
+    var el = $('#vsFiltroNovo');
+    el.innerHTML = '<div class="vs-novo-filtro"><select id="vsFCol"><option value="">Coluna…</option>' + excel.cab.map(function (h) { return h ? '<option>' + esc(h) + '</option>' : ''; }).join('') + '</select><div id="vsFVal"></div></div>';
+    $('#vsFCol').onchange = function () {
+      var col = this.value, i = excel.cab.indexOf(col), box = $('#vsFVal'); if (!col) { box.innerHTML = ''; return; }
+      var cont = {}; excel.linhas.forEach(function (l) { var v = l[i] === '' || l[i] == null ? '(vazio)' : String(l[i]); cont[v] = (cont[v] || 0) + 1; });
+      var vals = Object.keys(cont), numerica = vals.length > 40 && vals.filter(function (v) { return !isNaN(numero(v)); }).length > vals.length * 0.8;
+      if (numerica) {
+        box.innerHTML = '<div class="vs-linha"><select id="vsFOp" style="width:auto"><option value="menor">abaixo de</option><option value="maior">acima de</option></select><input id="vsFNum" style="width:120px" inputmode="decimal" placeholder="20,00"><button class="btn peq" id="vsFOk">Aplicar</button></div>';
+        $('#vsFOk').onclick = function () { var v = numero($('#vsFNum').value); if (isNaN(v)) return toast('Digite um valor.'); filtros.push({ col: col, tipo: $('#vsFOp').value, valor: v }); desenharNova(); };
+        return;
+      }
+      vals.sort(function (a, b) { return cont[b] - cont[a]; });
+      box.innerHTML = '<div class="vs-valores">' + vals.slice(0, 300).map(function (v) { return '<label><input type="checkbox" value="' + esc(v) + '">' + esc(v) + ' <span class="muted">(' + cont[v] + ')</span></label>'; }).join('') + '</div><button class="btn peq" id="vsFOk" style="margin-top:6px">Aplicar</button>';
+      $('#vsFOk').onclick = function () { var v = Array.prototype.filter.call(box.querySelectorAll('input:checked'), function (c) { return true; }).map(function (c) { return c.value; }); if (!v.length) return toast('Marque pelo menos um valor.'); filtros.push({ col: col, tipo: 'valores', valores: v }); desenharNova(); };
+    };
+  }
+  async function criar() {
+    var b = $('#vsCriar'), msg = $('#vsCriarMsg');
+    if (!googleOk()) { msg.innerHTML = '<p class="note"><b>Google desconectado.</b> <button class="btn peq" id="vsConG">Conectar Google</button></p>'; $('#vsConG').onclick = function () { G().entrarPelaPagina(); }; return; }
+    var nome = $('#vsNome').value.trim() || 'Verificação Sicoob', conta = $('#vsConta').value.trim() || CONTA_PADRAO;
+    b.disabled = true; b.textContent = 'Criando no Google…';
+    try {
+      var dados = montarLinhas(excel, filtros);
+      var g = await criarNoGoogle(nome, dados);
+      var reg = { id: 'v' + Date.now().toString(36), tipo: tipo, nome: nome, planilhaId: g.id, link: g.link, conta: conta, arquivo: excel.arquivo, filtro: filtros.map(textoFiltro).join(' · '),
+        linhas: dados.linhas.length, criadoEm: new Date().toISOString(), criadoPor: quem(), resumo: null };
+      await alterarRegistro(function (l) { return [reg].concat(l || []); }, 'Verificação Sicoob: nova (' + tipo + ')');
+      excel = null; filtros = [];
+      toast('Planilha criada no Google ✓'); abrir(reg);
+    } catch (e) { b.disabled = false; b.textContent = 'Criar no Google'; msg.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
+  }
+  function desenharLista() {
+    var el = $('#vsLista'); if (!el) return;
+    var meus = registro.filter(function (r) { return r.tipo === tipo; });
+    if (!meus.length) { el.innerHTML = '<p class="vs-vazio">Nenhuma verificação ainda. Envie a planilha no passo 2.</p>'; return; }
+    el.innerHTML = meus.map(function (r) {
+      var rs = r.resumo, d = new Date(r.criadoEm);
+      var info = rs ? rs.verificadas + ' de ' + r.linhas + ' verificadas · <b style="color:var(--bad)">' + rs.problemas + ' com problema</b> · ' + rs.regularizadas + ' regularizadas' : r.linhas + ' linhas · ainda não verificada';
+      return '<div class="vs-item"><div><strong>' + esc(r.nome) + '</strong><div class="vs-dica">' + info + '</div><div class="vs-dica">Criada por ' + esc(r.criadoPor) + ' em ' + d.toLocaleDateString('pt-BR') + (r.filtro ? ' · ' + esc(r.filtro) : '') + '</div></div>' +
+        '<div class="vs-acoes"><button class="btn peq" data-abrir="' + esc(r.id) + '">Abrir</button><a class="btn ghost peq" target="_blank" rel="noopener" href="' + esc(r.link) + '">Abrir no Google</a><button class="btn perigo peq" data-exc="' + esc(r.id) + '">Excluir</button></div></div>';
+    }).join('');
+    el.querySelectorAll('[data-abrir]').forEach(function (b) { b.onclick = function () { abrir(registro.find(function (r) { return r.id === b.dataset.abrir; })); }; });
+    el.querySelectorAll('[data-exc]').forEach(function (b) {
+      b.onclick = async function () {
+        var r = registro.find(function (x) { return x.id === b.dataset.exc; });
+        if (!confirm('Excluir a verificação "' + r.nome + '" da plataforma?\n\nA planilha do Google continua no seu Drive (apague lá, se quiser).')) return;
+        try { await alterarRegistro(function (l) { return l.filter(function (x) { return x.id !== r.id; }); }, 'Verificação Sicoob: excluída'); desenharLista(); toast('Excluída da plataforma.'); } catch (e) { toast(e.message); }
+      };
+    });
+  }
+
+  /* ---------- verificação aberta ---------- */
+  async function abrir(reg) {
+    aberta = reg; faturas = []; filtroTela = 'problema';
+    if (location.hash !== '#' + tipo + '/' + reg.id) history.replaceState(null, '', '#' + tipo + '/' + reg.id);
+    desenhar();
+    await recarregar();
+  }
+  async function recarregar() {
+    var el = $('#vsTabela'); if (el) el.innerHTML = '<p class="muted">Lendo a planilha do Google…</p>';
+    if (!googleOk()) { if (el) { el.innerHTML = '<p class="note"><b>Google desconectado.</b> A verificação fica na planilha do Google. <button class="btn peq" id="vsConG">Conectar Google</button></p>'; $('#vsConG').onclick = function () { G().entrarPelaPagina(); }; } return; }
+    try { faturas = faturasDaPlanilha(await lerPlanilha(aberta.planilhaId)); desenharAberta(); }
+    catch (e) { if ($('#vsTabela')) $('#vsTabela').innerHTML = '<p class="note"><b>Não consegui ler a planilha:</b> ' + esc(e.message) + ' Se ela foi criada por outra pessoa, peça para compartilhar com você no Google.</p>'; }
+  }
+  function contagem() {
+    var c = { total: faturas.length, verificadas: 0, problemas: 0, regularizadas: 0, naoReg: 0, ok: 0, atencao: 0, pendentes: 0 };
+    faturas.forEach(function (f) {
+      var n = nivelDe(f.resultado);
+      if (f.resultado && n !== 'erro') c.verificadas++; else c.pendentes++;
+      if (precisaRegularizar(f.resultado)) { c.problemas++; if (f.reg === 'Regularizado') c.regularizadas++; else c.naoReg++; }
+      else if (n === 'ok') c.ok++; else if (n === 'meio') c.atencao++;
+    });
+    return c;
+  }
+  function desenharAberta() {
+    var T = TIPOS[tipo], c = contagem();
+    if (!$('#vsAberta')) {
+      painel.innerHTML = '<button class="voltar" id="vsVoltar" style="align-self:flex-start;font:600 14px var(--f-body);color:var(--accent);background:none;border:0;padding:0;cursor:pointer">← Verificações de ' + esc(T.nome.toLowerCase()) + '</button>' +
+        '<section class="card" id="vsAberta" style="display:grid;gap:14px"><div class="vs-linha" style="justify-content:space-between"><div><h2 id="vsTit"></h2><div class="vs-dica" id="vsSub"></div></div>' +
+        '<div class="vs-acoes"><a class="btn ghost peq" target="_blank" rel="noopener" id="vsLinkG">Abrir no Google</a><button class="btn ghost peq" id="vsAtual">Atualizar do Google</button></div></div>' +
+        '<p class="vs-status" id="vsExtMini"></p><div class="vs-linha" id="vsRodar"></div><div id="vsProg" hidden><div class="vs-barra"><i id="vsBarra"></i></div><p class="vs-dica" id="vsProgTxt"></p></div>' +
+        '<div class="vs-resumo" id="vsResumo"></div><div class="vs-rolagem" id="vsTabela"></div></section>';
+      $('#vsVoltar').onclick = function () { if (rodando && !confirm('A verificação está rodando. Voltar para a lista mesmo assim? (ela continua até você clicar em Parar)')) return; aberta = null; history.replaceState(null, '', '#' + tipo); desenhar(); };
+      $('#vsAtual').onclick = recarregar;
+    }
+    $('#vsTit').textContent = aberta.nome;
+    $('#vsSub').textContent = aberta.linhas + ' linhas · conta ' + (aberta.conta || CONTA_PADRAO) + (aberta.filtro ? ' · ' + aberta.filtro : '') + ' · criada por ' + aberta.criadoPor;
+    $('#vsLinkG').href = aberta.link;
+    desenharBarraExt();
+    var bt = $('#vsRodar');
+    if (rodando) bt.innerHTML = '<button class="btn perigo" id="vsParar">Parar</button>';
+    else bt.innerHTML = '<button class="btn" id="vsIr"' + (faturas.length ? '' : ' disabled') + '>' + (c.pendentes === c.total ? 'Verificar no Sicoob' : c.pendentes ? 'Continuar (' + c.pendentes + ' não verificadas)' : 'Tudo verificado') + '</button>' +
+      (c.verificadas ? '<button class="btn ghost" id="vsDeNovo">Verificar tudo de novo</button>' : '') + '<span class="vs-dica">Deixe a aba do Sicoob aberta e logada enquanto roda. Pode continuar trabalhando em outras abas.</span>';
+    if ($('#vsIr')) { $('#vsIr').disabled = !c.pendentes; $('#vsIr').onclick = function () { iniciar(false); }; }
+    if ($('#vsDeNovo')) $('#vsDeNovo').onclick = function () { if (confirm('Verificar de novo todas as ' + c.total + ' linhas? A coluna Regularização não é apagada.')) iniciar(true); };
+    if ($('#vsParar')) $('#vsParar').onclick = function () { extMsg(T.canal, { acao: 'parar' }); $('#vsParar').disabled = true; $('#vsParar').textContent = 'Parando…'; };
+    var cards = [['problema', c.problemas, tipo === 'duplicados' ? 'Duplicados / com problema' : 'Não cancelados / pagos', 'ruim'], ['naoreg', c.naoReg, 'Ainda não regularizados', 'ruim'], ['reg', c.regularizadas, 'Regularizados', 'ok'],
+      ['atencao', c.atencao, 'Conferir (não achou etc.)', 'meio'], ['ok', c.ok, 'Sem problema', 'ok'], ['pendente', c.pendentes, 'Não verificados', ''], ['todos', c.total, 'Todas as linhas', '']];
+    $('#vsResumo').innerHTML = cards.map(function (k) { return '<button class="vs-cont ' + k[3] + '" data-f="' + k[0] + '" aria-pressed="' + (filtroTela === k[0]) + '"><b>' + k[1].toLocaleString('pt-BR') + '</b><small>' + k[2] + '</small></button>'; }).join('');
+    $('#vsResumo').querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { filtroTela = b.dataset.f; desenharAberta(); }; });
+    desenharTabela();
+  }
+  function visivel(f) {
+    var n = nivelDe(f.resultado), prob = precisaRegularizar(f.resultado);
+    switch (filtroTela) {
+      case 'problema': return prob;
+      case 'naoreg': return prob && f.reg !== 'Regularizado';
+      case 'reg': return prob && f.reg === 'Regularizado';
+      case 'atencao': return !prob && n === 'meio';
+      case 'ok': return n === 'ok';
+      case 'pendente': return !f.resultado || n === 'erro';
+      default: return true;
+    }
+  }
+  function desenharTabela() {
+    var el = $('#vsTabela'); if (!el) return;
+    var vis = faturas.filter(visivel);
+    if (!faturas.length) { if (!el.innerHTML) el.innerHTML = '<p class="vs-vazio">Sem linhas.</p>'; return; }
+    if (!vis.length) { el.innerHTML = '<p class="vs-vazio">' + (filtroTela === 'problema' && contagem().verificadas ? 'Nenhum boleto com problema ✓' : 'Nada aqui.') + '</p>'; return; }
+    var max = 500;
+    el.innerHTML = '<table class="vs-tabela"><thead><tr><th>Cliente</th><th>CPF / CNPJ</th><th>Instalação</th><th>Vencimento</th><th class="num">Valor</th><th>Resultado no Sicoob</th><th>Regularização</th><th>Observação</th></tr></thead><tbody>' +
+      vis.slice(0, max).map(function (f) {
+        var n = nivelDe(f.resultado), prob = precisaRegularizar(f.resultado);
+        var det = [f.nosso ? 'Nosso nº ' + f.nosso : '', f.sit ? 'Situação: ' + f.sit : '', f.outros ? 'Outros no mês: ' + f.outros : '', f.quando ? 'Verificado em ' + f.quando : ''].filter(Boolean).join(' · ');
+        return '<tr data-l="' + f.linha + '"' + (f.reg === 'Regularizado' ? ' class="vs-regularizado"' : '') + '><td>' + esc(f.cliente) + '</td><td>' + esc(fmtDoc(f.doc)) + '</td><td>' + esc(f.inst) + '</td><td>' + esc(f.venc) + '</td><td class="num">' + esc(brl(f.valor)) + '</td>' +
+          '<td>' + (f.resultado ? '<span class="vs-tag ' + (n === 'erro' ? '' : n) + '">' + esc(f.resultado) + '</span>' : '<span class="muted">—</span>') + (det ? '<div class="vs-det">' + esc(det) + '</div>' : '') + '</td>' +
+          '<td>' + (prob || f.reg ? '<select data-reg="' + esc(f.chave) + '"><option value=""></option>' + OPCOES_REG.map(function (o) { return '<option' + (f.reg === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>' + (f.por ? '<div class="vs-det">' + esc(f.por) + '</div>' : '') : '') + '</td>' +
+          '<td>' + (prob || f.obs ? '<input data-obs="' + esc(f.chave) + '" value="' + esc(f.obs) + '" placeholder="Ex.: dei baixa no nº …">' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>' + (vis.length > max ? '<p class="vs-dica">Mostrando ' + max + ' de ' + vis.length + '. A lista completa está na planilha do Google.</p>' : '');
+    el.querySelectorAll('[data-reg]').forEach(function (s) { s.onchange = function () { salvarReg(s.dataset.reg, { reg: s.value }); }; });
+    el.querySelectorAll('[data-obs]').forEach(function (i) {
+      var t = null, salvar = function () { clearTimeout(t); var f = faturas.find(function (x) { return x.chave === i.dataset.obs; }); if (f && f.obs !== i.value) salvarReg(i.dataset.obs, { obs: i.value }, true); };
+      i.oninput = function () { clearTimeout(t); t = setTimeout(salvar, 1500); };
+      i.onchange = salvar; i.onblur = salvar;
+    });
+  }
+  async function salvarReg(chave, mud, semRedesenhar) {
+    var f = faturas.find(function (x) { return x.chave === chave; }); if (!f) return;
+    try {
+      var mapa = await linhasPorChave(aberta.planilhaId), l = mapa[chave] || f.linha, dados = [];
+      if ('reg' in mud) { f.reg = mud.reg; f.por = mud.reg ? quem() + ' em ' + agora() : ''; dados.push({ range: colLetra(C.reg) + l, values: [[f.reg]] }, { range: colLetra(C.por) + l, values: [[f.por]] }); }
+      if ('obs' in mud) { f.obs = mud.obs; dados.push({ range: colLetra(C.obs) + l, values: [[f.obs]] }); }
+      await gravarCelulas(aberta.planilhaId, dados);
+      toast('Salvo na planilha ✓'); if (!semRedesenhar) desenharAberta(); salvarResumo();
+    } catch (e) { toast('Não salvou: ' + e.message); }
+  }
+  var resumoT = null;
+  function salvarResumo() {
+    clearTimeout(resumoT);
+    resumoT = setTimeout(function () {
+      var c = contagem(), id = aberta && aberta.id; if (!id) return;
+      alterarRegistro(function (l) { return (l || []).map(function (r) { return r.id === id ? Object.assign({}, r, { resumo: { verificadas: c.verificadas, problemas: c.problemas, regularizadas: c.regularizadas, em: new Date().toISOString() } }) : r; }); }, 'Verificação Sicoob: andamento').catch(function () { /* fica para a próxima */ });
+    }, 1500);
+  }
+
+  /* ---------- rodar a extensão ---------- */
+  function iniciar(tudo) {
+    var x = E(), T = TIPOS[tipo];
+    lerVersoes();
+    if (!x.versao) return toast('Instale a extensão “' + T.ext + '” (passo 1 da lista).');
+    if (!googleOk()) return toast('Conecte o Google no topo da página.');
+    var alvo = faturas.filter(function (f) { return tudo || !f.resultado || nivelDe(f.resultado) === 'erro'; });
+    var gs = grupos(alvo); if (!gs.length) return toast('Nada para verificar.');
+    var semData = alvo.filter(function (f) { return !mesInteiro(f.venc) || !f.doc; });
+    rodando = { qual: tipo === 'duplicados' ? 'dup' : 'canc', grupos: gs, porId: {}, pendentes: [], feitos: 0, problemas: 0, inicio: Date.now() };
+    gs.forEach(function (g) { rodando.porId[g.id] = g; });
+    if (semData.length) semData.forEach(function (f) { f.resultado = 'Erro: sem CPF/CNPJ ou vencimento'; rodando.pendentes.push(f); });
+    $('#vsProg').hidden = false; progresso('Começando…');
+    desenharAberta();
+    extMsg(T.canal, { acao: 'consultar', conta: aberta.conta || CONTA_PADRAO, lista: gs.map(function (g) { return { id: g.id, doc: g.doc, de: g.de, ate: g.ate }; }) });
+  }
+  function progresso(txt) {
+    if (!rodando) return;
+    var t = rodando.grupos.length, f = rodando.feitos, pct = t ? Math.round(f / t * 100) : 0;
+    $('#vsBarra').style.width = pct + '%';
+    var seg = (Date.now() - rodando.inicio) / 1000, falta = f ? Math.round(seg / f * (t - f) / 60) : 0;
+    $('#vsProgTxt').textContent = f + ' de ' + t + ' pagadores consultados' + (rodando.problemas ? ' · ' + rodando.problemas + ' com problema' : '') + (f && falta ? ' · faltam uns ' + falta + ' min' : '') + (txt ? ' · ' + txt : '');
+  }
+  var gravando = Promise.resolve();
+  function descarregar(fim) {
+    if (!rodando || (!fim && rodando.pendentes.length < 10)) return gravando;
+    var lote = rodando.pendentes.splice(0), id = aberta.planilhaId;
+    gravando = gravando.then(async function () {
+      if (!lote.length) return;
+      var mapa = await linhasPorChave(id);
+      var dados = lote.map(function (f) {
+        var l = mapa[f.chave] || f.linha;
+        return [{ range: colLetra(C.res) + l, values: [[f.resultado]] }, { range: colLetra(C.iguais) + l + ':' + colLetra(C.quando) + l, values: [[f.iguais, f.esperados, f.nosso, f.sit, f.outros, f.quando]] }];
+      });
+      await gravarCelulas(id, [].concat.apply([], dados));
+    }).catch(function (e) { toast('Não consegui gravar na planilha: ' + e.message); rodando && (rodando.pendentes = lote.concat(rodando.pendentes)); });
+    return gravando;
+  }
+  function tratarRodada(m) {
+    if (m.acao === 'comecou') return progresso('consultando…');
+    if (m.acao === 'erro') { toast(m.msg); return; }
+    if (m.acao === 'item') {
+      var g = rodando.porId[m.id]; if (!g) return;
+      rodando.feitos = m.n;
+      g.faturas.forEach(function (f) {
+        if (m.ok) {
+          var r = classificar(tipo, f, m.boletos, f.esperados);
+          f.resultado = r.resultado; f.iguais = r.iguais; f.nosso = r.nosso; f.sit = r.situacao; f.outros = r.outros;
+          if (r.nivel === 'ruim' || precisaRegularizar(r.resultado)) rodando.problemas++;
+        } else { f.resultado = 'Erro: ' + (m.msg || m.erro || 'sem resposta'); f.iguais = ''; f.nosso = ''; f.sit = ''; f.outros = ''; }
+        f.quando = agora();
+        rodando.pendentes.push(f);
+      });
+      progresso(); descarregar(false);
+      if (m.n % 5 === 0 || !m.ok) desenharAberta();
+      return;
+    }
+    if (m.acao === 'fim' || m.acao === 'desconectou') {
+      var motivo = m.acao === 'desconectou' ? 'A extensão foi desligada ou recarregada.' : {
+        ok: '', parado: 'Parado por você.', 'sem-aba': 'O Sicoob não está aberto no Chrome.', login: 'O Sicoob está sem login. Faça o login e clique em Continuar.',
+        tela: (m.msg ? m.msg + ' ' : '') + 'Abra Cobrança → Consulta → Boleto na aba do Sicoob e clique em Continuar.', conta: m.msg || 'Conta não encontrada.', erro: m.msg || 'Erro na extensão.' }[m.motivo];
+      descarregar(true).then(function () {
+        var p = rodando ? rodando.problemas : 0; rodando = null;
+        $('#vsProg').hidden = true;
+        toast(motivo || ('Verificação concluída ✓' + (p ? ' — ' + p + ' com problema.' : ' — nenhum problema.')));
+        if (motivo) $('#vsProgTxt').textContent = motivo;
+        filtroTela = 'problema'; desenharAberta(); salvarResumo();
+        verificarExt();
+      });
+    }
+  }
+
+  /* ---------- início ---------- */
+  document.querySelectorAll('.vs-abas [data-tipo]').forEach(function (b) {
+    b.onclick = function () {
+      if (rodando) return toast('Espere terminar (ou clique em Parar) antes de trocar de aba.');
+      tipo = b.dataset.tipo; aberta = null; excel = null; filtros = []; history.replaceState(null, '', '#' + tipo); desenhar(); verificarExt();
+    };
+  });
+  if (raiz.PLAT && PLAT.marca) { try { PLAT.marca('sicoob', ['wattwise']); } catch (e) { /* nada */ } }
+  desenhar();
+  setTimeout(verificarExt, 400);
+  setInterval(function () { if (!rodando && document.visibilityState === 'visible') verificarExt(); }, 20000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !rodando) verificarExt(); });
+  if (!token()) { $('#vsLista') && ($('#vsLista').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'); return; }
+  lerJson('registro.json', []).then(function (a) {
+    registro = a.valor || []; desenharLista();
+    var m = /^#(duplicados|cancelados)\/(\w+)/.exec(location.hash);
+    if (m) { var r = registro.find(function (x) { return x.id === m[2]; }); if (r) { tipo = m[1]; abrir(r); } }
+  }).catch(function (e) { var l = $('#vsLista'); if (l) l.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; });
+})(this);
