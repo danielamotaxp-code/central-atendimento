@@ -164,12 +164,12 @@
   }
 
   // colunas novas da planilha Google (antes das colunas do sistema)
-  var NOVAS = ['Resultado Sicoob', 'Regularização', 'Observação', 'Boletos iguais no Sicoob', 'Faturas iguais no sistema', 'Nosso número (Sicoob)', 'Situação no Sicoob', 'Outros boletos do pagador no mês', 'Verificado em', 'Regularizado por', 'Chave (não alterar)'];
+  var NOVAS = ['Resultado Sicoob', 'Regularização', 'Observação', 'Boletos iguais no Sicoob', 'Faturas iguais no sistema', 'Nosso número (Sicoob)', 'Situação no Sicoob', 'Outros boletos do pagador (Sicoob)', 'Verificado em', 'Regularizado por', 'Chave (não alterar)'];
   var C = { res: 0, reg: 1, obs: 2, iguais: 3, esperados: 4, nosso: 5, sit: 6, outros: 7, quando: 8, por: 9, chave: 10 };
   var OPCOES_REG = ['Regularizado', 'Não regularizado'];
 
   // monta as linhas da planilha Google a partir do Excel filtrado
-  function montarLinhas(ex, filtros) {
+  function montarLinhas(ex, filtros, sic, tipoV, quando) {
     var mc = mapaCols(ex.cab), sel = ex.linhas.filter(function (l) { return passa(l, filtros, ex.cab); });
     // quantas faturas (não canceladas) do sistema têm o mesmo pagador, vencimento e valor: é o número certo de boletos
     var conta = {};
@@ -181,10 +181,14 @@
       var nova = NOVAS.map(function () { return ''; });
       nova[C.esperados] = conta[l[mc.doc] + '|' + l[mc.venc] + '|' + numero(l[mc.valor]).toFixed(2)] || 1;
       nova[C.chave] = ch;
+      if (sic) preencher(nova, cruzar(tipoV, { cliente: l[mc.cliente], valor: numero(l[mc.valor]), venc: l[mc.venc] }, sic, nova[C.esperados]), quando);
       return nova.concat(l.map(function (v) { return v === null ? '' : v; }));
     });
     return { cab: NOVAS.concat(ex.cab), linhas: linhas };
   }
+
+  function curto(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function preencher(nova, r, quando) { nova[C.res] = r.resultado; nova[C.iguais] = r.iguais; nova[C.nosso] = r.nosso; nova[C.sit] = r.situacao; nova[C.outros] = curto(r.outros, 400); nova[C.quando] = quando || ''; }
 
   // da planilha Google (valores lidos) para a lista de faturas da tela
   function faturasDaPlanilha(valores) {
@@ -208,8 +212,109 @@
     return out;
   }
 
-  var nucleo = { N: N, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
-    filtrosDoExcel: filtrosDoExcel, lerExcel: lerExcel, montarLinhas: montarLinhas, faturasDaPlanilha: faturasDaPlanilha, grupos: grupos, mesInteiro: mesInteiro, janela: janela, NOVAS: NOVAS, colLetra: colLetra, precisaRegularizar: precisaRegularizar };
+  /* ---- planilhas da Movimentação do Sicoob (Cobrança → Consulta → Movimentação → Exportar XLSX) ----
+     Uma planilha por "Tipo consulta": Entrada, Liquidação e baixa, Vencido, A vencer, Prorrogação.
+     Colunas (vistas em 10/12/2026): Sacado, Nosso Número, Seu Número, Entrada, Vencimento, Dt. Limite Pgto, Valor (R$);
+     Liquidação e baixa vem em grupos ("58-LIQUIDAÇÃO - VIA COMPENSAÇÃO", "82-BAIXA - PEDIDO CEDENTE"…) com Dt. Liquid.
+     O título e o cabeçalho se repetem a cada página. Não há CPF/CNPJ: o cruzamento é pelo nome do pagador + valor. */
+  var TIPOS_MOV = { entrada: 'Entrada', liquidacao: 'Liquidação e baixa', vencido: 'Vencido', avencer: 'A vencer', prorrogacao: 'Prorrogação' };
+  function tipoMov(t) { t = N(t); if (/^entrada/.test(t)) return 'entrada'; if (/liquid|baixa/.test(t)) return 'liquidacao'; if (/^vencid/.test(t)) return 'vencido'; if (/a vencer/.test(t)) return 'avencer'; if (/prorrog/.test(t)) return 'prorrogacao'; return ''; }
+  function lerMovimentacao(bytes, nomeArq) {
+    var wb = raiz.XLSX.read(bytes, { type: 'array' }), m = raiz.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null, blankrows: false });
+    var out = { arquivo: nomeArq || '', tipo: '', de: '', ate: '', conta: '', boletos: [] }, cab = null, grupo = '';
+    var depois = function (l, rot) { var i = l.findIndex(function (c) { return N(c) === N(rot); }); if (i < 0) return null; for (var j = i + 1; j < l.length; j++) if (l[j] != null && l[j] !== '') return l[j]; return null; };
+    m.forEach(function (l) {
+      if (!l) return;
+      var cel = l.filter(function (c) { return c != null && c !== ''; });
+      if (!cel.length) return;
+      if (!out.tipo && depois(l, 'Tipo Consulta:') != null) out.tipo = tipoMov(depois(l, 'Tipo Consulta:'));
+      if (!out.de && depois(l, 'Data Inicial:') != null) out.de = dataBR(depois(l, 'Data Inicial:'));
+      if (!out.ate && depois(l, 'Data Final:') != null) out.ate = dataBR(depois(l, 'Data Final:'));
+      if (!out.conta && depois(l, 'Conta Corrente:') != null) out.conta = String(depois(l, 'Conta Corrente:'));
+      if (N(l[1]) === 'sacado' || N(cel[0]) === 'sacado') { cab = {}; l.forEach(function (c, i) { if (c != null && c !== '') cab[N(c)] = i; }); return; }
+      if (cel.length === 1 && typeof cel[0] === 'string' && /^\d+\s*-\s*\S/.test(cel[0].trim())) { grupo = cel[0].trim(); return; }
+      if (!cab) return;
+      var g = function (k) { return cab[k] == null ? null : l[cab[k]]; }, sac = g('sacado'), venc = dataBR(g('vencimento')), valor = numero(g('valor (r$)'));
+      if (!sac || !/^\d{2}\/\d{2}\/\d{4}$/.test(venc) || isNaN(valor) || /^(total|ordenado|gerado)/.test(N(sac))) return;
+      out.boletos.push({ sacado: String(sac).trim(), nosso: String(g('nosso numero') || '').trim(), seu: String(g('seu numero') || '').trim(), entrada: dataBR(g('entrada')), venc: venc, valor: valor, grupo: grupo, liq: dataBR(g('dt. liquid.')) });
+    });
+    if (!out.tipo) throw new Error((nomeArq || 'Arquivo') + ': não parece uma planilha da Movimentação do Sicoob (falta "Tipo Consulta").');
+    return out;
+  }
+  function diaNum(d) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || ''); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) / 864e5 : NaN; }
+  function nomeChave(s) { return N(s).replace(/[^a-z0-9 ]/g, ' ').replace(/\b(ltda|me|eireli|s a|sa|epp)\b/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function mesmoNome(a, b) { a = nomeChave(a); b = nomeChave(b); if (!a || !b) return false; return a === b || (b.length >= 12 && a.indexOf(b) === 0) || (a.length >= 12 && b.indexOf(a) === 0) || a.slice(0, 24) === b.slice(0, 24); }
+  // junta as planilhas: lista de boletos (Entrada + os que só aparecem nas outras) com a situação de cada um
+  function juntarSicoob(planilhas) {
+    var porNosso = {}, lista = [];
+    function pega(b) { var k = b.nosso || (b.sacado + '|' + b.valor + '|' + b.venc); if (!porNosso[k]) { porNosso[k] = Object.assign({ situacao: '', cat: 'desconhecida' }, b); lista.push(porNosso[k]); } return porNosso[k]; }
+    var ordem = ['entrada', 'prorrogacao', 'avencer', 'vencido', 'liquidacao'];
+    ordem.forEach(function (t) {
+      planilhas.filter(function (p) { return p.tipo === t; }).forEach(function (p) {
+        p.boletos.forEach(function (b) {
+          var x = pega(b);
+          if (t === 'prorrogacao') { x.prorrogado = b.venc; x.venc = b.venc; }
+          if (t === 'avencer') { x.cat = 'aberto'; x.situacao = 'A vencer'; }
+          if (t === 'vencido') { x.cat = 'aberto'; x.situacao = 'Vencido'; }
+          if (t === 'liquidacao') { var bx = /baixa/i.test(b.grupo) && !/liquid/i.test(b.grupo); x.cat = bx ? 'baixado' : 'pago'; x.situacao = (b.grupo || (bx ? 'Baixa' : 'Liquidação')).replace(/^\d+\s*-\s*/, '').trim() + (b.liq ? ' em ' + b.liq : ''); }
+        });
+      });
+    });
+    var porValor = {};
+    lista.forEach(function (b) { var k = b.valor.toFixed(2); (porValor[k] = porValor[k] || []).push(b); });
+    return { lista: lista, porValor: porValor, tipos: planilhas.map(function (p) { return p.tipo; }) };
+  }
+  var JANELA_ANTES = 15, JANELA_DEPOIS = 25;
+  // cruza UMA fatura do sistema com os boletos do Sicoob: mesmo pagador (nome) + mesmo valor, vencimento de 15 dias antes a 25 depois
+  function cruzar(tipo, fat, sic, esperados) {
+    var d0 = diaNum(fat.venc);
+    var achados = (sic.porValor[fat.valor.toFixed(2)] || []).filter(function (b) { var d = diaNum(b.venc); return mesmoNome(fat.cliente, b.sacado) && (isNaN(d0) || (d >= d0 - JANELA_ANTES && d <= d0 + JANELA_DEPOIS)); });
+    var bol = achados.map(function (b) { return { nosso: b.nosso, venc: b.venc, valor: b.valor, situacao: b.situacao || 'situação não encontrada nas planilhas', cat: b.cat }; });
+    var r = { iguais: bol.length, nosso: bol.map(function (b) { return b.nosso + (b.venc !== fat.venc ? ' (venc. ' + b.venc + ')' : ''); }).join(', '), situacao: bol.map(function (b) { return b.situacao; }).join(', '), outros: '' };
+    // outros boletos do mesmo pagador na janela, com outro valor
+    var outros = sic.lista.filter(function (b) { var d = diaNum(b.venc); return achados.indexOf(b) < 0 && mesmoNome(fat.cliente, b.sacado) && d >= d0 - JANELA_ANTES && d <= d0 + JANELA_DEPOIS; });
+    r.outros = outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || '?') + ')'; }).join('; ');
+    var pagos = bol.filter(function (b) { return b.cat === 'pago'; }), abertos = bol.filter(function (b) { return b.cat === 'aberto'; }), desc = bol.filter(function (b) { return b.cat === 'desconhecida'; }), max = Math.max(1, esperados || 1);
+    if (tipo === 'duplicados') {
+      var ativos = pagos.length + abertos.length;
+      if (pagos.length > max) { r.resultado = 'Duplicado – pago mais de uma vez'; r.nivel = 'ruim'; }
+      else if (ativos > max) { r.resultado = 'Duplicado'; r.nivel = 'ruim'; }
+      else if (ativos + desc.length > max) { r.resultado = 'Possível duplicado – conferir situação'; r.nivel = 'meio'; }
+      else if (bol.length && !ativos && !desc.length) { r.resultado = 'Só boleto baixado/cancelado'; r.nivel = 'meio'; }
+      else if (bol.length) { r.resultado = 'Sem duplicidade'; r.nivel = 'ok'; }
+      else { r.resultado = 'Não encontrado no Sicoob'; r.nivel = 'meio'; }
+    } else {
+      if (abertos.length) { r.resultado = 'NÃO cancelado no Sicoob (em aberto)'; r.nivel = 'ruim'; }
+      else if (pagos.length) { r.resultado = 'Pago no Sicoob'; r.nivel = 'meio'; }
+      else if (desc.length) { r.resultado = 'Conferir: situação não encontrada'; r.nivel = 'meio'; }
+      else if (bol.length) { r.resultado = 'Cancelado no Sicoob ✓'; r.nivel = 'ok'; }
+      else { r.resultado = 'Sem boleto no Sicoob ✓'; r.nivel = 'ok'; }
+    }
+    return r;
+  }
+  // duplicados só pelo Sicoob: mesmo pagador + mesmo valor, vencimentos até 20 dias de distância, 2 ou mais não baixados
+  function duplicadosSicoob(sic) {
+    var grupos = {}, out = [];
+    sic.lista.forEach(function (b) { var k = nomeChave(b.sacado) + '|' + b.valor.toFixed(2); (grupos[k] = grupos[k] || []).push(b); });
+    Object.keys(grupos).forEach(function (k) {
+      var g = grupos[k].filter(function (b) { return b.cat !== 'baixado'; }).sort(function (a, b) { return diaNum(a.venc) - diaNum(b.venc); });
+      for (var i = 0; i < g.length; i++) {
+        var bloco = [g[i]]; while (i + 1 < g.length && diaNum(g[i + 1].venc) - diaNum(bloco[0].venc) <= 20) bloco.push(g[++i]);
+        if (bloco.length > 1) out.push(bloco);
+      }
+    });
+    return out;
+  }
+  // períodos sugeridos para exportar, a partir dos vencimentos da planilha do sistema (pedido da Daniela: cada tipo tem o seu período)
+  function periodosSugeridos(vencs, hojeD) {
+    var ds = vencs.map(diaNum).filter(function (x) { return !isNaN(x); }); if (!ds.length) return null;
+    var f = function (d) { var x = new Date(d * 864e5); return p2(x.getUTCDate()) + '/' + p2(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); };
+    var h = hojeD || Math.floor((Date.now() - 3 * 3600e3) / 864e5), ini = Math.min.apply(null, ds), fim = Math.max.apply(null, ds);
+    return { entrada: { de: f(ini - 45), ate: f(h) }, liquidacao: { de: f(ini - 45), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 45), ate: f(h) } };
+  }
+
+  var nucleo = { N: N, lerMovimentacao: lerMovimentacao, juntarSicoob: juntarSicoob, cruzar: cruzar, duplicadosSicoob: duplicadosSicoob, mesmoNome: mesmoNome, periodosSugeridos: periodosSugeridos, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
+    filtrosDoExcel: filtrosDoExcel, preencher: preencher, C: C, lerExcel: lerExcel, montarLinhas: montarLinhas, faturasDaPlanilha: faturasDaPlanilha, grupos: grupos, mesInteiro: mesInteiro, janela: janela, NOVAS: NOVAS, colLetra: colLetra, precisaRegularizar: precisaRegularizar };
   raiz.VSNucleo = nucleo;
   if (typeof document === 'undefined' || !document.getElementById('painel')) return;
 
@@ -217,16 +322,16 @@
   var REPO = 'danielamotaxp-code/central-atendimento-dados', PASTA = 'verificacao-sicoob', ABA = 'Verificação';
   var TIPOS = {
     duplicados: { nome: 'Boletos duplicados', canal: 'ext-sicoob-dup', ext: 'Wisecoop – Sicoob Duplicados', zip: 'extensao-sicoob-duplicados.zip',
-      oque: 'Para cada fatura da planilha, a extensão procura no Sicoob os boletos do mesmo pagador (CPF/CNPJ) com vencimento de 10 dias antes a 20 dias depois do vencimento do sistema. <b>Duplicado</b> = mais boletos ativos com o <b>mesmo valor</b> do que faturas no sistema (o vencimento no Sicoob pode ser outro: ex.: sistema 10/12, Sicoob 17/12).' },
+      oque: 'Para cada fatura da planilha, a página procura nas planilhas do Sicoob os boletos do <b>mesmo pagador (nome) e mesmo valor</b>, com vencimento de 15 dias antes a 25 dias depois do vencimento do sistema (no Sicoob ele pode ser outro: ex.: sistema 10/12, Sicoob 17/12). <b>Duplicado</b> = mais boletos pagos ou em aberto do que faturas no sistema. Além disso, a planilha do Google ganha a aba <b>Duplicados no Sicoob</b>, com todos os boletos repetidos do período, mesmo os que não estão na planilha do sistema.' },
     cancelados: { nome: 'Boletos cancelados', canal: 'ext-sicoob-canc', ext: 'Wisecoop – Sicoob Cancelados', zip: 'extensao-sicoob-cancelados.zip',
-      oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A extensão procura no Sicoob o boleto do pagador com o mesmo valor (vencimento de 10 dias antes a 20 dias depois): se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
+      oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A página procura nas planilhas do Sicoob o boleto do pagador com o mesmo valor (vencimento de 15 dias antes a 25 dias depois): se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
   };
   var CONTA_PADRAO = '54.270-9';
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var painel = $('#painel');
   var tipo = /cancel/.test(location.hash) ? 'cancelados' : 'duplicados';
-  var registro = [], excel = null, filtros = [], aberta = null, faturas = [], filtroTela = 'problema', ext = { dup: {}, canc: {} }, rodando = null;
+  var registro = [], excel = null, filtros = [], sicArqs = [], aberta = null, faturas = [], filtroTela = 'problema', ext = { dup: {}, canc: {} }, rodando = null;
 
   function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5000); }
   function quem() { return (raiz.PLAT && PLAT.usuario && PLAT.usuario.nome) || 'equipe'; }
@@ -332,12 +437,70 @@
     var T = TIPOS[tipo];
     if (aberta) return desenharAberta();
     painel.innerHTML =
-      '<section class="card vs-passo"><span class="vs-num">1</span><div><h2>Extensão “' + esc(T.ext) + '”</h2><p class="vs-dica">' + T.oque + '</p><div id="vsExt"></div></div></section>' +
-      '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Nova verificação</h2><p class="vs-dica">Envie a planilha de faturas do sistema (.xlsx). O filtro que ela já tem é usado; você pode tirar ou acrescentar filtros aqui. A planilha vira uma planilha do Google com as colunas da verificação no começo.</p>' +
+      '<p class="vs-dica" style="margin:0">' + T.oque + '</p>' +
+      '<section class="card vs-passo"><span class="vs-num">1</span><div><h2>Planilha do sistema</h2><p class="vs-dica">A planilha de faturas do sistema (gateway, .xlsx). O filtro que ela já tem é usado; você pode tirar ou acrescentar filtros aqui.</p>' +
         '<div class="vs-linha"><input type="file" id="vsArq" accept=".xlsx,.xls"></div><div id="vsNova"></div></div></section>' +
-      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Verificações de ' + esc(T.nome.toLowerCase()) + '</h2><p class="vs-dica">Abra uma verificação para rodar a extensão e marcar o que foi regularizado.</p><div class="vs-lista" id="vsLista"></div></div></section>';
+      '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilhas do Sicoob</h2><p class="vs-dica">No Sicoob: Cobrança → Consulta → <b>Movimentação</b> (conta 54.270-9) → para cada <b>Tipo consulta</b>, coloque o período, clique em Consultar → <b>Exportar</b> → <b>Formato XLSX</b>. Anexe todas aqui de uma vez (pode selecionar várias). A página reconhece o tipo de cada uma.</p>' +
+        '<div class="vs-linha"><input type="file" id="vsSic" accept=".xlsx,.xls" multiple></div><div id="vsSicLista"></div>' +
+        '<p class="vs-dica"><i>Em breve: botão “Buscar no Sicoob”, para a extensão baixar essas planilhas sozinha.</i></p></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Comparar e criar no Google</h2><div id="vsCriarBox"></div></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">4</span><div><h2>Verificações de ' + esc(T.nome.toLowerCase()) + '</h2><p class="vs-dica">Abra uma verificação para ver o resultado e marcar o que foi regularizado.</p><div class="vs-lista" id="vsLista"></div></div></section>';
     $('#vsArq').onchange = function () { if (this.files[0]) carregarExcel(this.files[0]); };
-    desenharExt(); desenharNova(); desenharLista();
+    $('#vsSic').onchange = function () { var a = Array.from(this.files); this.value = ''; if (a.length) carregarSicoob(a, false); };
+    desenharNova(); desenharSicoob(); desenharCriar(); desenharLista();
+  }
+  async function carregarSicoob(arqs, substituir) {
+    var erros = [];
+    if (substituir) sicArqs = [];
+    for (var i = 0; i < arqs.length; i++) {
+      try {
+        var p = lerMovimentacao(new Uint8Array(await arqs[i].arrayBuffer()), arqs[i].name);
+        sicArqs = sicArqs.filter(function (x) { return x.tipo !== p.tipo; }).concat([p]); // um arquivo por tipo: o novo substitui
+      } catch (e) { erros.push(e.message); }
+    }
+    if (erros.length) toast(erros.join(' '));
+    desenharSicoob(); desenharCriar();
+    return erros;
+  }
+  function sugeridos() {
+    if (!excel) return null;
+    var mc = mapaCols(excel.cab);
+    return periodosSugeridos(excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); }).map(function (l) { return l[mc.venc]; }));
+  }
+  function desenharSicoob() {
+    var el = $('#vsSicLista'); if (!el) return;
+    var sug = sugeridos(), h = Math.floor((Date.now() - 3 * 3600e3) / 864e5);
+    var linhas = Object.keys(TIPOS_MOV).map(function (t) {
+      var a = sicArqs.filter(function (x) { return x.tipo === t; })[0], avisos = [];
+      if (a && sug) {
+        if (t === 'vencido' && diaNum(a.ate) < h - 1) avisos.push('termina antes de ontem: boletos que venceram depois ficam de fora');
+        if (t === 'avencer' && diaNum(a.de) > h) avisos.push('deveria começar hoje');
+        if ((t === 'liquidacao' || t === 'entrada') && diaNum(a.de) > diaNum(sug[t].de)) avisos.push('começa depois de ' + sug[t].de + ': o que foi ' + (t === 'entrada' ? 'emitido' : 'pago ou baixado') + ' antes fica sem situação');
+        if (t === 'avencer' && diaNum(a.ate) < diaNum(sug.avencer.ate)) avisos.push('termina antes de ' + sug.avencer.ate);
+      }
+      var precisa = t === 'entrada' || t === 'liquidacao' || t === 'avencer' || t === 'vencido';
+      return '<tr><td><b>' + TIPOS_MOV[t] + '</b>' + (precisa ? '' : ' <small class="muted">(opcional)</small>') + '</td>' +
+        '<td>' + (a ? '<span class="vs-tag ' + (avisos.length ? 'meio' : 'ok') + '">' + a.boletos.length.toLocaleString('pt-BR') + ' boletos</span> <small class="muted">' + esc(a.de + ' a ' + a.ate) + '</small>' : '<span class="vs-tag ' + (precisa ? 'ruim' : '') + '">falta</span>') +
+        (avisos.length ? '<div class="vs-det">⚠ ' + esc(avisos.join('; ')) + '</div>' : '') + '</td>' +
+        '<td class="vs-dica">' + (sug ? 'Período sugerido: <b>' + sug[t].de + ' a ' + sug[t].ate + '</b>' : '') + '</td>' +
+        '<td>' + (a ? '<button class="btn ghost peq" data-tirasic="' + t + '">Tirar</button>' : '') + '</td></tr>';
+    }).join('');
+    el.innerHTML = '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Anexada</th><th>' + (sug ? 'Período para exportar' : 'Envie a planilha do sistema para ver os períodos') + '</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
+      '<p class="vs-dica">Cada tipo tem o seu período: <b>Vencido</b> vai de uma data anterior <b>até ontem</b>; <b>A vencer</b> vai de <b>hoje</b> até uma data posterior; <b>Entrada</b> e <b>Liquidação e baixa</b> vão de antes do primeiro vencimento da planilha até hoje.</p>';
+    el.querySelectorAll('[data-tirasic]').forEach(function (b) { b.onclick = function () { sicArqs = sicArqs.filter(function (x) { return x.tipo !== b.dataset.tirasic; }); desenharSicoob(); desenharCriar(); }; });
+  }
+  function sicPronto() { return sicArqs.some(function (x) { return x.tipo === 'entrada'; }); }
+  function desenharCriar() {
+    var el = $('#vsCriarBox'); if (!el) return;
+    var sel = excel ? excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); }) : [], hoje = new Date();
+    var nomePadrao = 'Verificação Sicoob – ' + TIPOS[tipo].nome + ' – ' + p2(hoje.getDate()) + '-' + p2(hoje.getMonth() + 1) + '-' + hoje.getFullYear();
+    var falta = [!excel ? 'a planilha do sistema (passo 1)' : !sel.length ? 'linhas no filtro (passo 1)' : '', !sicPronto() ? 'a planilha Entrada do Sicoob (passo 2)' : ''].filter(Boolean);
+    var semSit = ['liquidacao', 'avencer', 'vencido'].filter(function (t) { return !sicArqs.some(function (x) { return x.tipo === t; }); });
+    el.innerHTML = '<div class="vs-linha"><div class="field"><label for="vsNome">Nome da verificação</label><input id="vsNome" value="' + esc(($('#vsNome') && $('#vsNome').value) || nomePadrao) + '"></div></div>' +
+      '<div class="vs-linha" style="margin-top:10px"><button class="btn" id="vsCriar"' + (falta.length ? ' disabled' : '') + '>Comparar e criar no Google</button>' +
+      (falta.length ? '<span class="vs-dica">Falta ' + esc(falta.join(' e ')) + '.</span>' : semSit.length ? '<span class="vs-dica">⚠ Sem ' + semSit.map(function (t) { return TIPOS_MOV[t]; }).join(', ') + ': a situação de alguns boletos fica "não encontrada".</span>' : '') +
+      (googleOk() ? '' : '<span class="vs-dica">Precisa do Google conectado (botão no topo da página).</span>') + '</div><div id="vsCriarMsg"></div>';
+    $('#vsCriar').onclick = criar;
   }
   var SICOOB_URL = 'https://ib.sicoob.com.br/', ultimaIda = 0, vigia = null;
   function contaAtual() { return (aberta && aberta.conta) || CONTA_PADRAO; }
@@ -377,10 +540,10 @@
       });
     });
     // logado mas fora da tela de consulta: a extensão entra na conta e abre a consulta sozinha (uma vez a cada 25 s)
-    if (x.versao && st.logado && !st.form && !rodando && Date.now() - ultimaIda > 25000) { ultimaIda = Date.now(); extMsg(T.canal, { acao: 'irParaBoleto', conta: contaAtual() }); }
+    // (10/12/2026: a consulta pelo Sicoob passou a ser por planilhas exportadas; a extensão fica parada até o botão "Buscar no Sicoob")
     // enquanto não estiver pronto, confere sozinha a cada 3 s (percebe o login sem precisar clicar)
     clearTimeout(vigia);
-    if (x.versao && !st.form && !rodando) vigia = setTimeout(function () { if (document.visibilityState === 'visible') extMsg(T.canal, { acao: 'verificar' }); }, 3000);
+    if (false) vigia = setTimeout(function () { if (document.visibilityState === 'visible') extMsg(T.canal, { acao: 'verificar' }); }, 3000);
   }
   function desenharBarraExt() { desenharExt(); }
   // abre o Sicoob numa aba nova (o clique garante que o Chrome deixa abrir); se já houver aba do Sicoob, a extensão só mostra ela
@@ -409,20 +572,16 @@
   function desenharNova() {
     var el = $('#vsNova'); if (!el) return;
     if (!excel) { el.innerHTML = ''; return; }
-    var sel = excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); }), hoje = new Date();
-    var nomePadrao = 'Verificação Sicoob – ' + TIPOS[tipo].nome + ' – ' + p2(hoje.getDate()) + '-' + p2(hoje.getMonth() + 1) + '-' + hoje.getFullYear();
+    var sel = excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); });
     el.innerHTML = '<div style="margin-top:12px;display:grid;gap:12px">' +
       '<p class="vs-total">' + esc(excel.arquivo) + ': ' + excel.linhas.length.toLocaleString('pt-BR') + ' linhas · com o filtro: <b>' + sel.length.toLocaleString('pt-BR') + '</b> para verificar</p>' +
       '<div><label>Filtro' + (excel.filtrosOriginais ? ' (veio da planilha)' : '') + '</label><div class="vs-chips" id="vsChips">' +
         (filtros.length ? filtros.map(function (f, i) { return '<span class="vs-chip">' + esc(textoFiltro(f)) + '<button type="button" data-tira="' + i + '" aria-label="Tirar filtro">×</button></span>'; }).join('') : '<span class="muted">Sem filtro: todas as linhas.</span>') +
         '<button class="btn ghost peq" type="button" id="vsMaisFiltro">+ Filtro</button></div><div id="vsFiltroNovo"></div></div>' +
-      '<div class="vs-linha"><div class="field"><label for="vsNome">Nome da verificação</label><input id="vsNome" value="' + esc(nomePadrao) + '"></div>' +
-        '<div class="field" style="flex:0 1 180px"><label for="vsConta">Conta no Sicoob</label><input id="vsConta" value="' + esc(CONTA_PADRAO) + '"></div></div>' +
-      '<div class="vs-linha"><button class="btn" id="vsCriar"' + (sel.length ? '' : ' disabled') + '>Criar no Google</button>' + (googleOk() ? '' : '<span class="vs-dica">Precisa do Google conectado (botão no topo da página).</span>') +
-        (sel.length > 3000 ? '<span class="vs-dica">São muitas linhas: no Sicoob leva uns 5 segundos por pagador.</span>' : '') + '</div><div id="vsCriarMsg"></div></div>';
+      '</div>';
     el.querySelectorAll('[data-tira]').forEach(function (b) { b.onclick = function () { filtros.splice(+b.dataset.tira, 1); desenharNova(); }; });
     $('#vsMaisFiltro').onclick = novoFiltro;
-    $('#vsCriar').onclick = criar;
+    desenharSicoob(); desenharCriar();
   }
   function novoFiltro() {
     var el = $('#vsFiltroNovo');
@@ -441,25 +600,67 @@
       $('#vsFOk').onclick = function () { var v = Array.prototype.filter.call(box.querySelectorAll('input:checked'), function (c) { return true; }).map(function (c) { return c.value; }); if (!v.length) return toast('Marque pelo menos um valor.'); filtros.push({ col: col, tipo: 'valores', valores: v }); desenharNova(); };
     };
   }
+  function resumoSic() { return sicArqs.map(function (x) { return { tipo: x.tipo, de: x.de, ate: x.ate, n: x.boletos.length }; }); }
   async function criar() {
     var b = $('#vsCriar'), msg = $('#vsCriarMsg');
     if (!googleOk()) { msg.innerHTML = '<p class="note"><b>Google desconectado.</b> <button class="btn peq" id="vsConG">Conectar Google</button></p>'; $('#vsConG').onclick = function () { G().entrarPelaPagina(); }; return; }
-    var nome = $('#vsNome').value.trim() || 'Verificação Sicoob', conta = $('#vsConta').value.trim() || CONTA_PADRAO;
-    b.disabled = true; b.textContent = 'Criando no Google…';
+    var nome = $('#vsNome').value.trim() || 'Verificação Sicoob';
+    b.disabled = true; b.textContent = 'Comparando e criando no Google…';
     try {
-      var dados = montarLinhas(excel, filtros);
+      var sic = juntarSicoob(sicArqs), dados = montarLinhas(excel, filtros, sic, tipo, agora());
       var g = await criarNoGoogle(nome, dados);
-      var reg = { id: 'v' + Date.now().toString(36), tipo: tipo, nome: nome, planilhaId: g.id, link: g.link, conta: conta, arquivo: excel.arquivo, filtro: filtros.map(textoFiltro).join(' · '),
-        linhas: dados.linhas.length, criadoEm: new Date().toISOString(), criadoPor: quem(), resumo: null };
+      var extra = 0;
+      if (tipo === 'duplicados') extra = await abaDuplicadosSicoob(g.id, duplicadosSicoob(sic));
+      var reg = { id: 'v' + Date.now().toString(36), tipo: tipo, nome: nome, planilhaId: g.id, link: g.link, conta: CONTA_PADRAO, arquivo: excel.arquivo, filtro: filtros.map(textoFiltro).join(' · '),
+        linhas: dados.linhas.length, sicoob: resumoSic(), duplicadosSicoob: extra, criadoEm: new Date().toISOString(), criadoPor: quem(), resumo: null };
       await alterarRegistro(function (l) { return [reg].concat(l || []); }, 'Verificação Sicoob: nova (' + tipo + ')');
-      excel = null; filtros = [];
-      toast('Planilha criada no Google ✓'); abrir(reg);
-    } catch (e) { b.disabled = false; b.textContent = 'Criar no Google'; msg.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
+      excel = null; filtros = []; sicArqs = [];
+      toast('Comparação pronta e planilha criada no Google ✓'); abrir(reg);
+    } catch (e) { b.disabled = false; b.textContent = 'Comparar e criar no Google'; msg.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
+  }
+  // aba extra: todos os boletos repetidos no Sicoob (mesmo pagador e valor, vencimentos até 20 dias de distância)
+  async function abaDuplicadosSicoob(id, grupos) {
+    var titulo = 'Duplicados no Sicoob';
+    var cab = ['Grupo', 'Regularização', 'Observação', 'Sacado', 'Nosso número', 'Seu número', 'Entrada', 'Vencimento', 'Valor (R$)', 'Situação no Sicoob'];
+    var linhas = []; grupos.forEach(function (g, i) { g.forEach(function (b) { linhas.push([i + 1, '', '', b.sacado, b.nosso, b.seu, b.entrada, b.venc, b.valor, b.situacao || 'situação não encontrada nas planilhas']); }); });
+    var r = await api('POST', '/' + id + ':batchUpdate', { requests: [{ addSheet: { properties: { title: titulo, gridProperties: { rowCount: Math.max(linhas.length + 5, 20), columnCount: cab.length, frozenRowCount: 1 } } } }] });
+    var sid = r.replies[0].addSheet.properties.sheetId;
+    await api('PUT', '/' + id + '/values/' + encodeURIComponent("'" + titulo + "'!A1") + '?valueInputOption=RAW', { values: [cab].concat(linhas.length ? linhas : [['Nenhum boleto repetido no período ✓']]) });
+    var cor = function (h) { return { red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255, blue: parseInt(h.slice(4, 6), 16) / 255 }; };
+    await api('POST', '/' + id + ':batchUpdate', { requests: [
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: cor('d23c80'), textFormat: { bold: true, foregroundColor: cor('ffffff') } } }, fields: 'userEnteredFormat(backgroundColor,textFormat)' } },
+      { setDataValidation: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: linhas.length + 1, startColumnIndex: 1, endColumnIndex: 2 }, rule: { condition: { type: 'ONE_OF_LIST', values: OPCOES_REG.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true } } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 3, endIndex: 4 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 9, endIndex: 10 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } }
+    ] });
+    return grupos.length;
+  }
+  // refaz o resultado da verificação aberta com planilhas novas do Sicoob (não mexe em Regularização / Observação)
+  async function refazer(arqs) {
+    var msg = $('#vsRefazerMsg'); msg.innerHTML = '<p class="muted">Lendo as planilhas…</p>';
+    var antes = sicArqs; sicArqs = [];
+    var erros = await carregarSicoob(arqs, true);
+    if (!sicPronto()) { sicArqs = antes; msg.innerHTML = '<p class="note"><b>Falta a planilha Entrada.</b> ' + esc(erros.join(' ')) + '</p>'; return; }
+    try {
+      var sic = juntarSicoob(sicArqs), q = agora(), mapa = await linhasPorChave(aberta.planilhaId), dados = [];
+      faturas.forEach(function (f) {
+        var r = cruzar(tipo, { cliente: f.cliente, valor: f.valor, venc: f.venc }, sic, f.esperados), nova = [];
+        preencher(nova, r, q);
+        f.resultado = nova[C.res]; f.iguais = nova[C.iguais]; f.nosso = nova[C.nosso]; f.sit = nova[C.sit]; f.outros = nova[C.outros]; f.quando = q;
+        var l = mapa[f.chave] || f.linha;
+        dados.push({ range: colLetra(C.res) + l, values: [[f.resultado]] }, { range: colLetra(C.iguais) + l + ':' + colLetra(C.quando) + l, values: [[f.iguais, f.esperados, f.nosso, f.sit, f.outros, f.quando]] });
+      });
+      for (var i = 0; i < dados.length; i += 2000) await gravarCelulas(aberta.planilhaId, dados.slice(i, i + 2000));
+      var res = resumoSic();
+      await alterarRegistro(function (l) { return (l || []).map(function (r) { return r.id === aberta.id ? Object.assign({}, r, { sicoob: res }) : r; }); }, 'Verificação Sicoob: refeita');
+      aberta.sicoob = res; sicArqs = [];
+      msg.innerHTML = ''; toast('Resultado refeito com as planilhas novas ✓'); desenharAberta(); salvarResumo();
+    } catch (e) { msg.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
   }
   function desenharLista() {
     var el = $('#vsLista'); if (!el) return;
     var meus = registro.filter(function (r) { return r.tipo === tipo; });
-    if (!meus.length) { el.innerHTML = '<p class="vs-vazio">Nenhuma verificação ainda. Envie a planilha no passo 2.</p>'; return; }
+    if (!meus.length) { el.innerHTML = '<p class="vs-vazio">Nenhuma verificação ainda. Comece pelo passo 1.</p>'; return; }
     el.innerHTML = meus.map(function (r) {
       var rs = r.resumo, d = new Date(r.criadoEm);
       var info = rs ? rs.verificadas + ' de ' + r.linhas + ' verificadas · <b style="color:var(--bad)">' + rs.problemas + ' com problema</b> · ' + rs.regularizadas + ' regularizadas' : r.linhas + ' linhas · ainda não verificada';
@@ -505,24 +706,20 @@
       painel.innerHTML = '<button class="voltar" id="vsVoltar" style="align-self:flex-start;font:600 14px var(--f-body);color:var(--accent);background:none;border:0;padding:0;cursor:pointer">← Verificações de ' + esc(T.nome.toLowerCase()) + '</button>' +
         '<section class="card" id="vsAberta" style="display:grid;gap:14px"><div class="vs-linha" style="justify-content:space-between"><div><h2 id="vsTit"></h2><div class="vs-dica" id="vsSub"></div></div>' +
         '<div class="vs-acoes"><a class="btn ghost peq" target="_blank" rel="noopener" id="vsLinkG">Abrir no Google</a><button class="btn ghost peq" id="vsAtual">Atualizar do Google</button></div></div>' +
-        '<div id="vsExtMini"></div><div class="vs-linha" id="vsRodar"></div><div id="vsProg" hidden><div class="vs-barra"><i id="vsBarra"></i></div><p class="vs-dica" id="vsProgTxt"></p></div>' +
+        '<div class="vs-dica" id="vsSicInfo"></div>' +
+        '<div class="vs-linha"><label class="btn ghost peq" style="text-transform:none;letter-spacing:0">Refazer com planilhas novas do Sicoob<input type="file" id="vsRefazer" accept=".xlsx,.xls" multiple hidden></label><span class="vs-dica">Anexe de novo as planilhas da Movimentação (todas juntas). Regularização e Observação não são apagadas.</span></div><div id="vsRefazerMsg"></div>' +
         '<div class="vs-resumo" id="vsResumo"></div><div class="vs-rolagem" id="vsTabela"></div></section>';
       $('#vsVoltar').onclick = function () { if (rodando && !confirm('A verificação está rodando. Voltar para a lista mesmo assim? (ela continua até você clicar em Parar)')) return; aberta = null; history.replaceState(null, '', '#' + tipo); desenhar(); };
       $('#vsAtual').onclick = recarregar;
+      $('#vsRefazer').onchange = function () { var a = Array.from(this.files); this.value = ''; if (a.length) refazer(a); };
     }
     $('#vsTit').textContent = aberta.nome;
-    $('#vsSub').textContent = aberta.linhas + ' linhas · conta ' + (aberta.conta || CONTA_PADRAO) + (aberta.filtro ? ' · ' + aberta.filtro : '') + ' · criada por ' + aberta.criadoPor;
+    $('#vsSub').textContent = aberta.linhas + ' linhas' + (aberta.filtro ? ' · ' + aberta.filtro : '') + ' · criada por ' + aberta.criadoPor;
     $('#vsLinkG').href = aberta.link;
-    desenharBarraExt();
-    var bt = $('#vsRodar');
-    if (rodando) bt.innerHTML = '<button class="btn perigo" id="vsParar">Parar</button>';
-    else bt.innerHTML = '<button class="btn" id="vsIr"' + (faturas.length ? '' : ' disabled') + '>' + (c.pendentes === c.total ? 'Verificar no Sicoob' : c.pendentes ? 'Continuar (' + c.pendentes + ' não verificadas)' : 'Tudo verificado') + '</button>' +
-      (c.verificadas ? '<button class="btn ghost" id="vsDeNovo">Verificar tudo de novo</button>' : '') + '<span class="vs-dica">Deixe a aba do Sicoob aberta e logada enquanto roda. Pode continuar trabalhando em outras abas.</span>';
-    if ($('#vsIr')) { $('#vsIr').disabled = !c.pendentes; $('#vsIr').onclick = function () { iniciar(false); }; }
-    if ($('#vsDeNovo')) $('#vsDeNovo').onclick = function () { if (confirm('Verificar de novo todas as ' + c.total + ' linhas? A coluna Regularização não é apagada.')) iniciar(true); };
-    if ($('#vsParar')) $('#vsParar').onclick = function () { extMsg(T.canal, { acao: 'parar' }); $('#vsParar').disabled = true; $('#vsParar').textContent = 'Parando…'; };
+    $('#vsSicInfo').innerHTML = (aberta.sicoob ? 'Planilhas do Sicoob usadas: ' + aberta.sicoob.map(function (x) { return '<b>' + esc(TIPOS_MOV[x.tipo] || x.tipo) + '</b> ' + esc(x.de + ' a ' + x.ate) + ' (' + x.n + ')'; }).join(' · ') : '') +
+      (aberta.duplicadosSicoob != null ? '<br>Aba <b>Duplicados no Sicoob</b> na planilha do Google: <b>' + aberta.duplicadosSicoob + '</b> grupo(s) de boletos repetidos no período.' : '');
     var cards = [['problema', c.problemas, tipo === 'duplicados' ? 'Duplicados / com problema' : 'Não cancelados / pagos', 'ruim'], ['naoreg', c.naoReg, 'Ainda não regularizados', 'ruim'], ['reg', c.regularizadas, 'Regularizados', 'ok'],
-      ['atencao', c.atencao, 'Conferir (não achou etc.)', 'meio'], ['ok', c.ok, 'Sem problema', 'ok'], ['pendente', c.pendentes, 'Não verificados', ''], ['todos', c.total, 'Todas as linhas', '']];
+      ['atencao', c.atencao, 'Conferir (não achou etc.)', 'meio'], ['ok', c.ok, 'Sem problema', 'ok'], ['todos', c.total, 'Todas as linhas', '']];
     $('#vsResumo').innerHTML = cards.map(function (k) { return '<button class="vs-cont ' + k[3] + '" data-f="' + k[0] + '" aria-pressed="' + (filtroTela === k[0]) + '"><b>' + k[1].toLocaleString('pt-BR') + '</b><small>' + k[2] + '</small></button>'; }).join('');
     $('#vsResumo').querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { filtroTela = b.dataset.f; desenharAberta(); }; });
     desenharTabela();
@@ -656,14 +853,12 @@
   document.querySelectorAll('.vs-abas [data-tipo]').forEach(function (b) {
     b.onclick = function () {
       if (rodando) return toast('Espere terminar (ou clique em Parar) antes de trocar de aba.');
-      tipo = b.dataset.tipo; aberta = null; excel = null; filtros = []; history.replaceState(null, '', '#' + tipo); desenhar(); verificarExt();
+      tipo = b.dataset.tipo; aberta = null; excel = null; filtros = []; sicArqs = []; history.replaceState(null, '', '#' + tipo); desenhar();
     };
   });
   if (raiz.PLAT && PLAT.marca) { try { PLAT.marca('sicoob', ['wattwise']); } catch (e) { /* nada */ } }
   desenhar();
-  setTimeout(verificarExt, 400);
-  setInterval(function () { if (!rodando && document.visibilityState === 'visible') verificarExt(); }, 20000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !rodando) verificarExt(); });
+  // a extensão não é usada por enquanto (comparação por planilhas do Sicoob)
   if (!token()) { $('#vsLista') && ($('#vsLista').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'); return; }
   lerJson('registro.json', []).then(function (a) {
     registro = a.valor || []; desenharLista();
