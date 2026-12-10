@@ -90,7 +90,7 @@
   function nivelDe(res) {
     var s = N(res); if (!s) return '';
     if (/^duplicado|^nao cancelado/.test(s)) return 'ruim';
-    if (/^sem duplicidade|✓/.test(s)) return 'ok';
+    if (/^sem duplicidade|✓|^acima de r\$ 20/.test(s)) return 'ok';
     if (/^erro/.test(s)) return 'erro';
     return 'meio';
   }
@@ -166,7 +166,8 @@
   // colunas novas da planilha Google (antes das colunas do sistema)
   var NOVAS = ['Resultado Sicoob', 'Regularização', 'Observação', 'Boletos iguais no Sicoob', 'Faturas iguais no sistema', 'Nosso número (Sicoob)', 'Situação no Sicoob', 'Outros boletos do pagador (Sicoob)', 'Verificado em', 'Regularizado por', 'Chave (não alterar)'];
   var C = { res: 0, reg: 1, obs: 2, iguais: 3, esperados: 4, nosso: 5, sit: 6, outros: 7, quando: 8, por: 9, chave: 10 };
-  var OPCOES_REG = ['Regularizado', 'Não regularizado'];
+  var OPCOES_REG = ['Regularizado', 'Não regularizado', 'Não precisa regularizar'];
+  var NAO_PRECISA = 'Não precisa regularizar';
 
   // monta as linhas da planilha Google a partir do Excel filtrado
   function montarLinhas(ex, filtros, sic, tipoV, quando) {
@@ -188,7 +189,13 @@
   }
 
   function curto(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
-  function preencher(nova, r, quando) { nova[C.res] = r.resultado; nova[C.iguais] = r.iguais; nova[C.nosso] = r.nosso; nova[C.sit] = r.situacao; nova[C.outros] = curto(r.outros, 400); nova[C.quando] = quando || ''; }
+  // sem problema (sem duplicidade / cancelado / acima de R$ 20): a Regularização já sai "Não precisa regularizar".
+  // Não mexe no que a equipe já marcou (Regularizado / Não regularizado).
+  function preencher(nova, r, quando) {
+    var atual = nova[C.reg] || '';
+    if (nivelDe(r.resultado) === 'ok') { if (!atual || atual === NAO_PRECISA) nova[C.reg] = NAO_PRECISA; }
+    else if (atual === NAO_PRECISA) nova[C.reg] = '';
+    nova[C.res] = r.resultado; nova[C.iguais] = r.iguais; nova[C.nosso] = r.nosso; nova[C.sit] = r.situacao; nova[C.outros] = curto(r.outros, 400); nova[C.quando] = quando || ''; }
 
   // da planilha Google (valores lidos) para a lista de faturas da tela
   function faturasDaPlanilha(valores) {
@@ -273,7 +280,7 @@
     var r = { iguais: bol.length, nosso: bol.map(function (b) { return b.nosso + (b.venc !== fat.venc ? ' (venc. ' + b.venc + ')' : ''); }).join(', '), situacao: bol.map(function (b) { return b.situacao; }).join(', '), outros: '' };
     // outros boletos do mesmo pagador na janela, com outro valor
     var outros = sic.lista.filter(function (b) { var d = diaNum(b.venc); return achados.indexOf(b) < 0 && mesmoNome(fat.cliente, b.sacado) && d >= d0 - JANELA_ANTES && d <= d0 + JANELA_DEPOIS; });
-    r.outros = outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || '?') + ')'; }).join('; ');
+    r.outros = outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || 'situação ?') + ')'; }).join('; ');
     var pagos = bol.filter(function (b) { return b.cat === 'pago'; }), abertos = bol.filter(function (b) { return b.cat === 'aberto'; }), desc = bol.filter(function (b) { return b.cat === 'desconhecida'; }), max = Math.max(1, esperados || 1);
     if (tipo === 'duplicados') {
       var ativos = pagos.length + abertos.length;
@@ -283,6 +290,8 @@
       else if (bol.length && !ativos && !desc.length) { r.resultado = 'Só boleto baixado/cancelado'; r.nivel = 'meio'; }
       else if (bol.length) { r.resultado = 'Sem duplicidade'; r.nivel = 'ok'; }
       else { r.resultado = 'Não encontrado no Sicoob'; r.nivel = 'meio'; }
+    } else if (fat.valor >= 20) {
+      r.resultado = 'Acima de R$ 20,00 – não precisa cancelar'; r.nivel = 'ok';
     } else {
       if (abertos.length) { r.resultado = 'NÃO cancelado no Sicoob (em aberto)'; r.nivel = 'ruim'; }
       else if (pagos.length) { r.resultado = 'Pago no Sicoob'; r.nivel = 'meio'; }
@@ -389,7 +398,7 @@
       { setDataValidation: { range: faixa(C.reg, C.reg + 1), rule: { condition: { type: 'ONE_OF_LIST', values: OPCOES_REG.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } },
       regra(C.res, 'Duplicado', 'fde8e6', 'b42318'), regra(C.res, 'NÃO cancelado', 'fde8e6', 'b42318'), regra(C.res, 'Pago no Sicoob', 'fdf0dc', 'a15c00'),
       regra(C.res, 'Não encontrado', 'fdf0dc', 'a15c00'), regra(C.res, 'Só boleto', 'fdf0dc', 'a15c00'), regra(C.res, 'Sem duplicidade', 'e3f4ea', '0f7a3d'), regra(C.res, '✓', 'e3f4ea', '0f7a3d'), regra(C.res, 'Erro', 'eceef4', '3c4463'),
-      regra(C.reg, 'Não regularizado', 'fde8e6', 'b42318', 'TEXT_EQ'), regra(C.reg, 'Regularizado', 'e3f4ea', '0f7a3d', 'TEXT_EQ'),
+      regra(C.reg, 'Não regularizado', 'fde8e6', 'b42318', 'TEXT_EQ'), regra(C.reg, 'Regularizado', 'e3f4ea', '0f7a3d', 'TEXT_EQ'), regra(C.reg, NAO_PRECISA, 'eceef4', '5d6580', 'TEXT_EQ'), regra(C.res, 'Acima de R$ 20', 'e3f4ea', '0f7a3d'),
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 230 }, fields: 'pixelSize' } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 1, endIndex: 3 }, properties: { pixelSize: 170 }, fields: 'pixelSize' } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: C.outros, endIndex: C.outros + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
@@ -618,6 +627,16 @@
       toast('Comparação pronta e planilha criada no Google ✓'); abrir(reg);
     } catch (e) { b.disabled = false; b.textContent = 'Comparar e criar no Google'; msg.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; }
   }
+  // planilhas criadas antes de 10/12 14h30: põe "Não precisa regularizar" na lista da coluna Regularização
+  async function validacaoReg(id) {
+    var info = await api('GET', '/' + id + '?fields=sheets.properties');
+    var sh = (info.sheets || []).map(function (x) { return x.properties; }).filter(function (x) { return x.title === ABA; })[0]; if (!sh) return;
+    var faixa = { sheetId: sh.sheetId, startRowIndex: 1, endRowIndex: sh.gridProperties.rowCount, startColumnIndex: C.reg, endColumnIndex: C.reg + 1 };
+    await api('POST', '/' + id + ':batchUpdate', { requests: [
+      { setDataValidation: { range: faixa, rule: { condition: { type: 'ONE_OF_LIST', values: OPCOES_REG.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } },
+      { addConditionalFormatRule: { index: 0, rule: { ranges: [faixa], booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: NAO_PRECISA }] }, format: { backgroundColor: { red: 0.925, green: 0.933, blue: 0.957 }, textFormat: { foregroundColor: { red: 0.365, green: 0.396, blue: 0.502 }, bold: true } } } } } }
+    ] });
+  }
   // aba extra: todos os boletos repetidos no Sicoob (mesmo pagador e valor, vencimentos até 20 dias de distância)
   async function abaDuplicadosSicoob(id, grupos) {
     var titulo = 'Duplicados no Sicoob';
@@ -645,11 +664,15 @@
       var sic = juntarSicoob(sicArqs), q = agora(), mapa = await linhasPorChave(aberta.planilhaId), dados = [];
       faturas.forEach(function (f) {
         var r = cruzar(tipo, { cliente: f.cliente, valor: f.valor, venc: f.venc }, sic, f.esperados), nova = [];
+        nova[C.reg] = f.reg;
         preencher(nova, r, q);
+        var l0 = mapa[f.chave] || f.linha;
+        if ((nova[C.reg] || '') !== (f.reg || '')) { f.reg = nova[C.reg] || ''; dados.push({ range: colLetra(C.reg) + l0, values: [[f.reg]] }); }
         f.resultado = nova[C.res]; f.iguais = nova[C.iguais]; f.nosso = nova[C.nosso]; f.sit = nova[C.sit]; f.outros = nova[C.outros]; f.quando = q;
         var l = mapa[f.chave] || f.linha;
         dados.push({ range: colLetra(C.res) + l, values: [[f.resultado]] }, { range: colLetra(C.iguais) + l + ':' + colLetra(C.quando) + l, values: [[f.iguais, f.esperados, f.nosso, f.sit, f.outros, f.quando]] });
       });
+      await validacaoReg(aberta.planilhaId).catch(function () { /* planilha antiga: segue */ });
       for (var i = 0; i < dados.length; i += 2000) await gravarCelulas(aberta.planilhaId, dados.slice(i, i + 2000));
       var res = resumoSic();
       await alterarRegistro(function (l) { return (l || []).map(function (r) { return r.id === aberta.id ? Object.assign({}, r, { sicoob: res }) : r; }); }, 'Verificação Sicoob: refeita');
@@ -687,8 +710,19 @@
   async function recarregar() {
     var el = $('#vsTabela'); if (el) el.innerHTML = '<p class="muted">Lendo a planilha do Google…</p>';
     if (!googleOk()) { if (el) { el.innerHTML = '<p class="note"><b>Google desconectado.</b> A verificação fica na planilha do Google. <button class="btn peq" id="vsConG">Conectar Google</button></p>'; $('#vsConG').onclick = function () { G().entrarPelaPagina(); }; } return; }
-    try { faturas = faturasDaPlanilha(await lerPlanilha(aberta.planilhaId)); desenharAberta(); }
+    try { faturas = faturasDaPlanilha(await lerPlanilha(aberta.planilhaId)); desenharAberta(); completarReg(); }
     catch (e) { if ($('#vsTabela')) $('#vsTabela').innerHTML = '<p class="note"><b>Não consegui ler a planilha:</b> ' + esc(e.message) + ' Se ela foi criada por outra pessoa, peça para compartilhar com você no Google.</p>'; }
+  }
+  // linhas sem problema e com Regularização vazia (planilhas criadas antes da regra): completa com "Não precisa regularizar"
+  async function completarReg() {
+    var falta = faturas.filter(function (f) { return !f.reg && nivelDe(f.resultado) === 'ok'; }); if (!falta.length) return;
+    try {
+      await validacaoReg(aberta.planilhaId).catch(function () { /* segue */ });
+      var mapa = await linhasPorChave(aberta.planilhaId);
+      await gravarCelulas(aberta.planilhaId, falta.map(function (f) { return { range: colLetra(C.reg) + (mapa[f.chave] || f.linha), values: [[NAO_PRECISA]] }; }));
+      falta.forEach(function (f) { f.reg = NAO_PRECISA; });
+      toast(falta.length + ' linha(s) sem problema marcadas como "' + NAO_PRECISA + '" na planilha ✓'); desenharAberta();
+    } catch (e) { /* fica para a próxima vez */ }
   }
   function contagem() {
     var c = { total: faturas.length, verificadas: 0, problemas: 0, regularizadas: 0, naoReg: 0, ok: 0, atencao: 0, pendentes: 0 };
