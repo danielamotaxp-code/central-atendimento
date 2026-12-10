@@ -337,7 +337,7 @@
     lerVersoes();
     var T = TIPOS[tipo], x = E(), st = x.st || {}, html;
     if (!x.versao) {
-      html = '<p class="vs-status"><span class="vs-bola ruim"></span>Extensão não instalada neste Chrome</p>' +
+      html = '<p class="vs-status"><span class="vs-bola ruim"></span>Extensão não encontrada neste Chrome</p><p class="vs-dica"><b>Acabou de instalar?</b> Recarregue esta página (F5): o Chrome só liga a extensão nas páginas abertas depois da instalação.</p>' +
         '<div class="vs-dica"><ol><li><a class="btn peq" href="' + T.zip + '" download>Baixar a extensão</a> e descompacte o arquivo.</li><li>No Chrome, abra <code>chrome://extensions</code>, ligue o <b>Modo do desenvolvedor</b> e clique em <b>Carregar sem compactação</b>, escolhendo a pasta descompactada.</li><li>Recarregue esta página.</li></ol></div>';
     } else {
       var bola = st.form ? 'ok' : st.logado ? 'meio' : 'ruim';
@@ -355,7 +355,7 @@
   function desenharBarraExt() {
     var el = $('#vsExtMini'); if (!el) return;
     lerVersoes(); var x = E(), st = x.st || {};
-    el.innerHTML = !x.versao ? '<span class="vs-bola ruim"></span>Extensão não instalada (veja o passo 1 na lista)' :
+    el.innerHTML = !x.versao ? '<span class="vs-bola ruim"></span>Extensão não encontrada. Acabou de instalar? Recarregue a página (F5). Se continuar, veja o passo 1 na lista.' :
       '<span class="vs-bola ' + (st.form ? 'ok' : st.logado ? 'meio' : 'ruim') + '"></span>' + (st.form ? 'Sicoob pronto' : st.logado ? 'Sicoob logado — abra Cobrança → Consulta → Boleto' : st.aba ? 'Faça o login no Sicoob' : 'Abra o Sicoob e faça o login') +
       ' <button class="btn ghost peq" data-x="abrir">Abrir o Sicoob</button>' + (st.logado && !st.form ? ' <button class="btn ghost peq" data-x="tela">Abrir a tela de consulta</button>' : '') + ' <button class="btn ghost peq" data-x="verificar">Conferir</button>';
     el.querySelectorAll('[data-x]').forEach(function (b) { b.onclick = function () { var a = b.dataset.x; extMsg(TIPOS[tipo].canal, { acao: a === 'abrir' ? 'abrir' : a === 'tela' ? 'irParaBoleto' : 'verificar' }); }; });
