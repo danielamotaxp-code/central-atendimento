@@ -16,13 +16,14 @@
   <header class="top">
     <div>
       <h1>Verificação Sicoob</h1>
-      <p class="sub">Boletos da WattWise no Sicoob (conta WISECOOP 54.270-9): duplicados e cancelados, comparando a planilha do sistema com as planilhas da Movimentação do Sicoob.</p>
+      <p class="sub">Boletos da WattWise no Sicoob (conta WISECOOP 54.270-9): duplicados, cancelados e situação de cada boleto, comparando a planilha do sistema com as planilhas da Movimentação do Sicoob.</p>
     </div>
   </header>
 
   <nav class="vs-abas" role="tablist" aria-label="Tipo de verificação">
     <button type="button" role="tab" data-tipo="duplicados" aria-selected="true">Boletos duplicados</button>
     <button type="button" role="tab" data-tipo="cancelados" aria-selected="false">Boletos cancelados <small>(abaixo de R$ 20,00)</small></button>
+    <button type="button" role="tab" data-tipo="situacao" aria-selected="false">Situação dos boletos <small>(quitado, vencido, protesto…)</small></button>
   </nav>
 
   <div id="painel"></div>
@@ -31,6 +32,6 @@
 
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.bundle.js"></script>
-<script src="sicoob.js?v=7"></script>
+<script src="sicoob.js?v=8"></script>
 </body>
 </html>

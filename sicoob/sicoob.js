@@ -89,7 +89,7 @@
   }
   function nivelDe(res) {
     var s = N(res); if (!s) return '';
-    if (/^duplicado|^nao cancelado/.test(s)) return 'ruim';
+    if (/^duplicado|^nao cancelado|^divergente/.test(s)) return 'ruim';
     if (/^sem duplicidade|✓|^acima de r\$ 20/.test(s)) return 'ok';
     if (/^erro/.test(s)) return 'erro';
     return 'meio';
@@ -182,7 +182,7 @@
       var nova = NOVAS.map(function () { return ''; });
       nova[C.esperados] = conta[l[mc.doc] + '|' + l[mc.venc] + '|' + numero(l[mc.valor]).toFixed(2)] || 1;
       nova[C.chave] = ch;
-      if (sic) preencher(nova, cruzar(tipoV, { cliente: l[mc.cliente], valor: numero(l[mc.valor]), venc: l[mc.venc] }, sic, nova[C.esperados]), quando);
+      if (sic) preencher(nova, cruzar(tipoV, { cliente: l[mc.cliente], valor: numero(l[mc.valor]), venc: l[mc.venc], status: mc.status != null ? l[mc.status] : '' }, sic, nova[C.esperados]), quando);
       return nova.concat(l.map(function (v) { return v === null ? '' : v; }));
     });
     return { cab: NOVAS.concat(ex.cab), linhas: linhas };
@@ -204,7 +204,7 @@
     return valores.slice(1).map(function (l, i) {
       var g = function (j) { return j == null || j < 0 ? '' : (l[j] == null ? '' : String(l[j])); };
       return { linha: i + 2, chave: g(ic.chave), cliente: g(o + mc.cliente), inst: g(o + mc.instalacao), mes: g(o + mc.mes), doc: docPadrao(g(o + mc.doc)), venc: dataBR(g(o + mc.venc)),
-        valor: numero(g(o + mc.valor)), esperados: +g(ic.esperados) || 1, resultado: g(ic.res), reg: g(ic.reg), obs: g(ic.obs), iguais: g(ic.iguais), nosso: g(ic.nosso), sit: g(ic.sit), outros: g(ic.outros), quando: g(ic.quando), por: g(ic.por) };
+        valor: numero(g(o + mc.valor)), status: mc.status != null ? g(o + mc.status) : '', esperados: +g(ic.esperados) || 1, resultado: g(ic.res), reg: g(ic.reg), obs: g(ic.obs), iguais: g(ic.iguais), nosso: g(ic.nosso), sit: g(ic.sit), outros: g(ic.outros), quando: g(ic.quando), por: g(ic.por) };
     }).filter(function (f) { return f.chave || f.doc; });
   }
   // consultas ao Sicoob: uma por pagador e mês de vencimento
@@ -224,8 +224,8 @@
      Colunas (vistas em 10/12/2026): Sacado, Nosso Número, Seu Número, Entrada, Vencimento, Dt. Limite Pgto, Valor (R$);
      Liquidação e baixa vem em grupos ("58-LIQUIDAÇÃO - VIA COMPENSAÇÃO", "82-BAIXA - PEDIDO CEDENTE"…) com Dt. Liquid.
      O título e o cabeçalho se repetem a cada página. Não há CPF/CNPJ: o cruzamento é pelo nome do pagador + valor. */
-  var TIPOS_MOV = { entrada: 'Entrada', liquidacao: 'Liquidação e baixa', vencido: 'Vencido', avencer: 'A vencer', prorrogacao: 'Prorrogação' };
-  function tipoMov(t) { t = N(t); if (/^entrada/.test(t)) return 'entrada'; if (/liquid|baixa/.test(t)) return 'liquidacao'; if (/^vencid/.test(t)) return 'vencido'; if (/a vencer/.test(t)) return 'avencer'; if (/prorrog/.test(t)) return 'prorrogacao'; return ''; }
+  var TIPOS_MOV = { entrada: 'Entrada', liquidacao: 'Liquidação e baixa', vencido: 'Vencido', avencer: 'A vencer', prorrogacao: 'Prorrogação', protesto: 'Protesto / cartório' };
+  function tipoMov(t) { t = N(t); if (/^entrada/.test(t)) return 'entrada'; if (/protest|cartori/.test(t)) return 'protesto'; if (/liquid|baixa/.test(t)) return 'liquidacao'; if (/^vencid/.test(t)) return 'vencido'; if (/a vencer/.test(t)) return 'avencer'; if (/prorrog/.test(t)) return 'prorrogacao'; if (/protest|cartori/.test(t)) return 'protesto'; return ''; }
   function lerMovimentacao(bytes, nomeArq) {
     var wb = raiz.XLSX.read(bytes, { type: 'array' }), m = raiz.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null, blankrows: false });
     var out = { arquivo: nomeArq || '', tipo: '', de: '', ate: '', conta: '', boletos: [] }, cab = null, grupo = '';
@@ -255,7 +255,7 @@
   function juntarSicoob(planilhas) {
     var porNosso = {}, lista = [];
     function pega(b) { var k = b.nosso || (b.sacado + '|' + b.valor + '|' + b.venc); if (!porNosso[k]) { porNosso[k] = Object.assign({ situacao: '', cat: 'desconhecida' }, b); lista.push(porNosso[k]); } return porNosso[k]; }
-    var ordem = ['entrada', 'prorrogacao', 'avencer', 'vencido', 'liquidacao'];
+    var ordem = ['entrada', 'prorrogacao', 'avencer', 'vencido', 'protesto', 'liquidacao'];
     ordem.forEach(function (t) {
       planilhas.filter(function (p) { return p.tipo === t; }).forEach(function (p) {
         p.boletos.forEach(function (b) {
@@ -263,7 +263,8 @@
           if (t === 'prorrogacao') { x.prorrogado = b.venc; x.venc = b.venc; }
           if (t === 'avencer') { x.cat = 'aberto'; x.situacao = 'A vencer'; }
           if (t === 'vencido') { x.cat = 'aberto'; x.situacao = 'Vencido'; }
-          if (t === 'liquidacao') { var bx = /baixa/i.test(b.grupo) && !/liquid/i.test(b.grupo); x.cat = bx ? 'baixado' : 'pago'; x.situacao = (b.grupo || (bx ? 'Baixa' : 'Liquidação')).replace(/^\d+\s*-\s*/, '').trim() + (b.liq ? ' em ' + b.liq : ''); }
+          if (t === 'protesto') { x.cat = 'protesto'; x.situacao = 'Em protesto'; }
+          if (t === 'liquidacao') { var bx = /baixa/i.test(b.grupo) && !/liquid/i.test(b.grupo), pr = bx && /protest/i.test(b.grupo); x.cat = pr ? 'protesto' : bx ? 'baixado' : 'pago'; x.situacao = (b.grupo || (bx ? 'Baixa' : 'Liquidação')).replace(/^\d+\s*-\s*/, '').trim() + (b.liq ? ' em ' + b.liq : ''); }
         });
       });
     });
@@ -281,8 +282,23 @@
     // outros boletos do mesmo pagador na janela, com outro valor
     var outros = sic.lista.filter(function (b) { var d = diaNum(b.venc); return achados.indexOf(b) < 0 && mesmoNome(fat.cliente, b.sacado) && d >= d0 - JANELA_ANTES && d <= d0 + JANELA_DEPOIS; });
     r.outros = outros.map(function (b) { return b.venc + ' ' + brl(b.valor) + ' (' + (b.situacao || 'situação ?') + ')'; }).join('; ');
-    var pagos = bol.filter(function (b) { return b.cat === 'pago'; }), abertos = bol.filter(function (b) { return b.cat === 'aberto'; }), desc = bol.filter(function (b) { return b.cat === 'desconhecida'; }), max = Math.max(1, esperados || 1);
-    if (tipo === 'duplicados') {
+    var pagos = bol.filter(function (b) { return b.cat === 'pago'; }), abertos = bol.filter(function (b) { return b.cat === 'aberto' || b.cat === 'protesto'; }), desc = bol.filter(function (b) { return b.cat === 'desconhecida'; }), max = Math.max(1, esperados || 1);
+    if (tipo === 'situacao') {
+      // situação do boleto no Sicoob, comparada com o status da fatura no sistema
+      var prot = bol.filter(function (b) { return b.cat === 'protesto'; }), venc = bol.filter(function (b) { return b.cat === 'aberto' && /vencid/i.test(b.situacao); }),
+        avenc = bol.filter(function (b) { return b.cat === 'aberto' && !/vencid/i.test(b.situacao); }), bxd = bol.filter(function (b) { return b.cat === 'baixado'; });
+      var sitS = pagos.length ? 'quitado' : prot.length ? 'protesto' : venc.length ? 'vencido' : avenc.length ? 'aberto' : desc.length ? '' : bxd.length ? 'baixado' : 'nenhum';
+      var st = N(fat.status), sisPago = !/aguard|cancel/.test(st) && /\bpag|quitad|liquidad|recebid/.test(st), sisAberto = /venc|aguard|abert|pendent|atras/.test(st), sisTxt = fat.status ? '"' + fat.status + '"' : 'sem status';
+      if (sitS === 'quitado' && !sisPago && st) { r.resultado = 'Divergente: quitado no Sicoob, no sistema está ' + sisTxt; r.nivel = 'ruim'; }
+      else if ((sitS === 'vencido' || sitS === 'aberto' || sitS === 'protesto') && sisPago) { r.resultado = 'Divergente: ' + (sitS === 'protesto' ? 'em protesto' : sitS === 'vencido' ? 'vencido' : 'em aberto') + ' no Sicoob, no sistema está ' + sisTxt; r.nivel = 'ruim'; }
+      else if (sitS === 'quitado') { r.resultado = 'Quitado ✓'; r.nivel = 'ok'; }
+      else if (sitS === 'protesto') { r.resultado = 'Em protesto'; r.nivel = 'meio'; }
+      else if (sitS === 'vencido') { r.resultado = 'Vencido'; r.nivel = 'meio'; }
+      else if (sitS === 'aberto') { r.resultado = 'Em aberto (a vencer) ✓'; r.nivel = 'ok'; }
+      else if (sitS === 'baixado') { r.resultado = 'Baixado/cancelado no Sicoob' + (sisAberto ? ', no sistema está ' + sisTxt : ''); r.nivel = 'meio'; }
+      else if (sitS === '') { r.resultado = 'Conferir: situação não encontrada'; r.nivel = 'meio'; }
+      else { r.resultado = 'Não encontrado no Sicoob'; r.nivel = 'meio'; }
+    } else if (tipo === 'duplicados') {
       var ativos = pagos.length + abertos.length;
       if (pagos.length > max) { r.resultado = 'Duplicado – pago mais de uma vez'; r.nivel = 'ruim'; }
       else if (ativos > max) { r.resultado = 'Duplicado'; r.nivel = 'ruim'; }
@@ -319,7 +335,7 @@
     var ds = vencs.map(diaNum).filter(function (x) { return !isNaN(x); }); if (!ds.length) return null;
     var f = function (d) { var x = new Date(d * 864e5); return p2(x.getUTCDate()) + '/' + p2(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); };
     var h = hojeD || Math.floor((Date.now() - 3 * 3600e3) / 864e5), ini = Math.min.apply(null, ds), fim = Math.max.apply(null, ds);
-    return { entrada: { de: f(ini - 45), ate: f(h) }, liquidacao: { de: f(ini - 45), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 45), ate: f(h) } };
+    return { entrada: { de: f(ini - 45), ate: f(h) }, liquidacao: { de: f(ini - 45), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 45), ate: f(h) }, protesto: { de: f(ini - 45), ate: f(h) } };
   }
 
   var nucleo = { N: N, lerMovimentacao: lerMovimentacao, juntarSicoob: juntarSicoob, cruzar: cruzar, duplicadosSicoob: duplicadosSicoob, mesmoNome: mesmoNome, periodosSugeridos: periodosSugeridos, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
@@ -332,6 +348,8 @@
   var TIPOS = {
     duplicados: { nome: 'Boletos duplicados', canal: 'ext-sicoob-dup', ext: 'Wisecoop – Sicoob Duplicados', zip: 'extensao-sicoob-duplicados.zip',
       oque: 'Para cada fatura da planilha, a página procura nas planilhas do Sicoob os boletos do <b>mesmo pagador (nome) e mesmo valor</b>, com vencimento de 15 dias antes a 25 dias depois do vencimento do sistema (no Sicoob ele pode ser outro: ex.: sistema 10/12, Sicoob 17/12). <b>Duplicado</b> = mais boletos pagos ou em aberto do que faturas no sistema. Além disso, a planilha do Google ganha a aba <b>Duplicados no Sicoob</b>, com todos os boletos repetidos do período, mesmo os que não estão na planilha do sistema.' },
+    situacao: { nome: 'Situação dos boletos', canal: 'ext-sicoob-canc', ext: '', zip: '',
+      oque: 'Envie a planilha do sistema com <b>todos os boletos</b> que quer conferir. Para cada um, a página acha o boleto no Sicoob (mesmo pagador e mesmo valor, vencimento de 15 dias antes a 25 dias depois) e mostra a situação: <b>Quitado</b>, <b>Vencido</b>, <b>Em protesto</b>, <b>Em aberto (a vencer)</b>, <b>Baixado/cancelado</b> ou <b>Não encontrado</b>. Quando o Sicoob e o <b>Status da fatura</b> no sistema não batem (ex.: quitado no Sicoob e vencido no sistema), aparece <b>Divergente</b> para regularizar.' },
     cancelados: { nome: 'Boletos cancelados', canal: 'ext-sicoob-canc', ext: 'Wisecoop – Sicoob Cancelados', zip: 'extensao-sicoob-cancelados.zip',
       oque: 'Faturas <b>abaixo de R$ 20,00</b> não podem ter boleto valendo. A página procura nas planilhas do Sicoob o boleto do pagador com o mesmo valor (vencimento de 15 dias antes a 25 dias depois): se estiver <b>em aberto</b>, aparece <b>NÃO cancelado no Sicoob</b> para você dar baixa.' }
   };
@@ -339,7 +357,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var painel = $('#painel');
-  var tipo = /cancel/.test(location.hash) ? 'cancelados' : 'duplicados';
+  var tipo = /cancel/.test(location.hash) ? 'cancelados' : /situac/.test(location.hash) ? 'situacao' : 'duplicados';
   var registro = [], excel = null, filtros = [], sicArqs = [], aberta = null, faturas = [], filtroTela = 'problema', ext = { dup: {}, canc: {} }, rodando = null;
 
   function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5000); }
@@ -398,7 +416,7 @@
       { setDataValidation: { range: faixa(C.reg, C.reg + 1), rule: { condition: { type: 'ONE_OF_LIST', values: OPCOES_REG.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } },
       regra(C.res, 'Duplicado', 'fde8e6', 'b42318'), regra(C.res, 'NÃO cancelado', 'fde8e6', 'b42318'), regra(C.res, 'Pago no Sicoob', 'fdf0dc', 'a15c00'),
       regra(C.res, 'Não encontrado', 'fdf0dc', 'a15c00'), regra(C.res, 'Só boleto', 'fdf0dc', 'a15c00'), regra(C.res, 'Sem duplicidade', 'e3f4ea', '0f7a3d'), regra(C.res, '✓', 'e3f4ea', '0f7a3d'), regra(C.res, 'Erro', 'eceef4', '3c4463'),
-      regra(C.reg, 'Não regularizado', 'fde8e6', 'b42318', 'TEXT_EQ'), regra(C.reg, 'Regularizado', 'e3f4ea', '0f7a3d', 'TEXT_EQ'), regra(C.reg, NAO_PRECISA, 'eceef4', '5d6580', 'TEXT_EQ'), regra(C.res, 'Acima de R$ 20', 'e3f4ea', '0f7a3d'),
+      regra(C.reg, 'Não regularizado', 'fde8e6', 'b42318', 'TEXT_EQ'), regra(C.reg, 'Regularizado', 'e3f4ea', '0f7a3d', 'TEXT_EQ'), regra(C.reg, NAO_PRECISA, 'eceef4', '5d6580', 'TEXT_EQ'), regra(C.res, 'Acima de R$ 20', 'e3f4ea', '0f7a3d'), regra(C.res, 'Divergente', 'fde8e6', 'b42318'), regra(C.res, 'Quitado', 'e3f4ea', '0f7a3d'), regra(C.res, 'Em aberto', 'e3f4ea', '0f7a3d'), regra(C.res, 'Vencido', 'fdf0dc', 'a15c00'), regra(C.res, 'Em protesto', 'fdf0dc', 'a15c00'), regra(C.res, 'Baixado', 'eceef4', '3c4463'), regra(C.res, 'Conferir', 'fdf0dc', 'a15c00'),
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 230 }, fields: 'pixelSize' } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 1, endIndex: 3 }, properties: { pixelSize: 170 }, fields: 'pixelSize' } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: C.outros, endIndex: C.outros + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
@@ -663,7 +681,7 @@
     try {
       var sic = juntarSicoob(sicArqs), q = agora(), mapa = await linhasPorChave(aberta.planilhaId), dados = [];
       faturas.forEach(function (f) {
-        var r = cruzar(tipo, { cliente: f.cliente, valor: f.valor, venc: f.venc }, sic, f.esperados), nova = [];
+        var r = cruzar(tipo, { cliente: f.cliente, valor: f.valor, venc: f.venc, status: f.status }, sic, f.esperados), nova = [];
         nova[C.reg] = f.reg;
         preencher(nova, r, q);
         var l0 = mapa[f.chave] || f.linha;
@@ -752,7 +770,7 @@
     $('#vsLinkG').href = aberta.link;
     $('#vsSicInfo').innerHTML = (aberta.sicoob ? 'Planilhas do Sicoob usadas: ' + aberta.sicoob.map(function (x) { return '<b>' + esc(TIPOS_MOV[x.tipo] || x.tipo) + '</b> ' + esc(x.de + ' a ' + x.ate) + ' (' + x.n + ')'; }).join(' · ') : '') +
       (aberta.duplicadosSicoob != null ? '<br>Aba <b>Duplicados no Sicoob</b> na planilha do Google: <b>' + aberta.duplicadosSicoob + '</b> grupo(s) de boletos repetidos no período.' : '');
-    var cards = [['problema', c.problemas, tipo === 'duplicados' ? 'Duplicados / com problema' : 'Não cancelados / pagos', 'ruim'], ['naoreg', c.naoReg, 'Ainda não regularizados', 'ruim'], ['reg', c.regularizadas, 'Regularizados', 'ok'],
+    var cards = [['problema', c.problemas, tipo === 'duplicados' ? 'Duplicados / com problema' : tipo === 'situacao' ? 'Divergentes (Sicoob × sistema)' : 'Não cancelados / pagos', 'ruim'], ['naoreg', c.naoReg, 'Ainda não regularizados', 'ruim'], ['reg', c.regularizadas, 'Regularizados', 'ok'],
       ['atencao', c.atencao, 'Conferir (não achou etc.)', 'meio'], ['ok', c.ok, 'Sem problema', 'ok'], ['todos', c.total, 'Todas as linhas', '']];
     $('#vsResumo').innerHTML = cards.map(function (k) { return '<button class="vs-cont ' + k[3] + '" data-f="' + k[0] + '" aria-pressed="' + (filtroTela === k[0]) + '"><b>' + k[1].toLocaleString('pt-BR') + '</b><small>' + k[2] + '</small></button>'; }).join('');
     $('#vsResumo').querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { filtroTela = b.dataset.f; desenharAberta(); }; });
@@ -896,7 +914,7 @@
   if (!token()) { $('#vsLista') && ($('#vsLista').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'); return; }
   lerJson('registro.json', []).then(function (a) {
     registro = a.valor || []; desenharLista();
-    var m = /^#(duplicados|cancelados)\/(\w+)/.exec(location.hash);
+    var m = /^#(duplicados|cancelados|situacao)\/(\w+)/.exec(location.hash);
     if (m) { var r = registro.find(function (x) { return x.id === m[2]; }); if (r) { tipo = m[1]; abrir(r); } }
   }).catch(function (e) { var l = $('#vsLista'); if (l) l.innerHTML = '<p class="note"><b>Não deu:</b> ' + esc(e.message) + '</p>'; });
 })(this);
