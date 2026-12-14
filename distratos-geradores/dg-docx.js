@@ -27,7 +27,7 @@
   function cpfOk(c) { c = dig(c); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; for (var t = 9; t < 11; t++) { var s = 0; for (var i = 0; i < t; i++) s += +c[i] * (t + 1 - i); var r = (s * 10) % 11 % 10; if (r !== +c[t]) return false; } return true; }
   // datas: aceita dd/mm/aaaa, aaaa-mm-dd ou Date; devolve {d,m,a}
   function partes(v) {
-    if (v instanceof Date && !isNaN(v)) return { d: v.getDate(), m: v.getMonth() + 1, a: v.getFullYear() };
+    if (Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v)) return { d: v.getDate(), m: v.getMonth() + 1, a: v.getFullYear() };
     var s = String(v == null ? '' : v).trim(), m;
     if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return { d: +m[3], m: +m[2], a: +m[1] };
     if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s))) return { d: +m[1], m: +m[2], a: +m[3] };

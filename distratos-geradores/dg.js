@@ -142,7 +142,7 @@
     return m.slice(1).filter(function (l) { return D.dig(l[iI]).length >= 9; }).map(function (l) {
       var doc = String(l[iD] || '').trim(), pf = D.dig(doc).length === 11, a = l[iA];
       return { situacao: 'Gerar', pessoa: pf ? 'Pessoa física' : 'Pessoa jurídica', nome: String(l[iG] || '').trim(), documento: pf ? D.fmtCpf(doc) : D.fmtCnpj(doc),
-        instalacao: D.dig(l[iI]), dataContrato: a instanceof Date ? D.dataBR(a) : D.dataBR(String(a || '').slice(0, 10)), obs: [String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
+        instalacao: D.dig(l[iI]), dataContrato: Object.prototype.toString.call(a) === '[object Date]' ? D.dataBR(new Date(a.getTime())) : D.dataBR(String(a || '').slice(0, 10)), obs: [String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
         id: 'g' + D.dig(l[iI]) };
     });
   }
