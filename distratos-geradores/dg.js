@@ -116,7 +116,7 @@
       lista('situacao', SITUACOES), lista('pessoa', ['Pessoa jurídica', 'Pessoa física']), lista('genero', ['Masculino', 'Feminino']),
       lista('estadoCivil', ['solteiro', 'solteira', 'casado', 'casada', 'divorciado', 'divorciada', 'viúvo', 'viúva', 'em união estável']), lista('uf', Object.keys(D.UFS)),
       regra('situacao', 'Gerado', 'e3f4ea', '0f7a3d'), regra('situacao', 'Falta dado', 'fde8e6', 'b42318'), regra('situacao', 'Gerar', 'fff4cc', '8a6100'), regra('situacao', 'Não gerar', 'eceef4', '5d6580'),
-      { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: pf, endColumnIndex: pfFim + 1 }], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=AND($' + S + '2="Pessoa física";LEN(TRIM(' + L(pf) + '2))=0)' }] }, format: { backgroundColor: cor('fff4cc') } } } } }
+      { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: pf, endColumnIndex: pfFim + 1 }], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=FALSE' }] }, format: { backgroundColor: cor('fff4cc') } } } } }
     ]);
   }
   function linhaCom(cols, d) { return cols.map(function (c) { return d[c[0]] == null ? '' : String(d[c[0]]); }); }
@@ -262,7 +262,7 @@
   /* =================== tela de cada tipo =================== */
   var registro = { planilhas: {}, gerados: [] }, estado = {};
   function st(tipo) { if (!estado[tipo]) estado[tipo] = { aba: 'novo', d: { pessoa: 'Pessoa jurídica', dataDistrato: hojeBR() }, pdf: null, lido: null, editando: null, busca: '' }; return estado[tipo]; }
-  var CAMPOS_PF = [['rg', 'RG', 'Ex.: MG-12.345.678'], ['nacionalidade', 'Nacionalidade', 'brasileiro / brasileira'], ['estadoCivil', 'Estado civil', 'casado, solteira…'], ['profissao', 'Profissão', 'Ex.: empresário']];
+  var CAMPOS_PF = [['rg', 'RG (opcional)', 'Ex.: MG-12.345.678'], ['nacionalidade', 'Nacionalidade (opcional)', 'brasileiro / brasileira'], ['estadoCivil', 'Estado civil (opcional)', 'casado, solteira…'], ['profissao', 'Profissão (opcional)', 'Ex.: empresário']];
 
   function montar(tipo) {
     var sec = $('#tipo-' + tipo), s = st(tipo), T = D.TIPOS[tipo];
@@ -297,7 +297,7 @@
         ['Pessoa jurídica', 'Pessoa física'].map(function (p) { return '<label><input type="radio" name="dgPessoa" value="' + p + '"' + ((d.pessoa || 'Pessoa jurídica') === p ? ' checked' : '') + '> ' + p + '</label>'; }).join('') + '</div>' +
         '<div class="pc-grade">' + campo('nome', pf ? 'Nome completo' : 'Razão social', d.nome, pf ? 'Como no documento' : 'Como no cartão CNPJ') + campo('documento', pf ? 'CPF' : 'CNPJ', d.documento, pf ? '000.000.000-00' : '00.000.000/0000-00', ' inputmode="numeric"') + '</div>' +
         (pf ? '<div class="pc-grade">' + CAMPOS_PF.map(function (c) { return campo(c[0], c[1], d[c[0]], c[2]); }).join('') +
-          '<div class="field"><label for="dg_genero">Gênero (para “inscrito/inscrita”, “portador/portadora”)</label><select id="dg_genero" data-k="genero"><option value="">Escolha…</option>' + ['Masculino', 'Feminino'].map(function (g) { return '<option' + (d.genero === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div></div>' : '') +
+          '<div class="field"><label for="dg_genero">Gênero (opcional)</label><select id="dg_genero" data-k="genero"><option value="">Escolha…</option>' + ['Masculino', 'Feminino'].map(function (g) { return '<option' + (d.genero === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div></div>' : '') +
       '</fieldset>' +
       '<fieldset class="pc-grupo"><legend>3. Endereço do gerador (' + (pf ? 'residência' : 'sede') + ')</legend><div class="pc-grade">' +
         campo('cep', 'CEP', d.cep, '00000-000', ' inputmode="numeric"') + campo('rua', 'Rua / avenida', d.rua) + campo('numero', 'Número', d.numero) + campo('complemento', 'Complemento', d.complemento, 'Sala, apto… (se houver)') +
@@ -367,7 +367,7 @@
     corpo.innerHTML = '<div class="card" style="padding:18px">' +
       '<p class="muted" style="margin-top:0">Para gerar vários <b>' + esc(D.TIPOS[tipo].nome.toLowerCase()) + '</b> de uma vez:</p>' +
       '<ol class="dg-passos"><li>Envie a planilha com todos os geradores que vamos distratar (pode ser o relatório de usinas do sistema).</li>' +
-      '<li>A plataforma cria uma <b>planilha Google nova</b> com esses geradores, já com o que deu para aproveitar, e mostra na coluna <b>O que falta</b> o que precisa completar. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) ficam amarelas enquanto estiverem vazias.</li>' +
+      '<li>A plataforma cria uma <b>planilha Google nova</b> com esses geradores, já com o que deu para aproveitar, e mostra na coluna <b>O que falta</b> o que precisa completar. Pessoa física sai como no contrato original (nome, CPF e endereço); as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) são opcionais e só entram no distrato se forem preenchidas.</li>' +
       '<li>Complete os dados (datas em dd/mm/aaaa; se a Data do distrato ficar vazia, vale o dia em que gerar) e clique em <b>Gerar os distratos</b> da planilha. Cada linha gerada fica “Gerado”; as que ainda tiverem dado faltando ficam “Falta dado”. “Não gerar” pula a linha.</li>' +
       '<li>Todo distrato gerado entra em <b>Distratos gerados</b> e na planilha de distratos gerados.</li></ol>' +
       '<div class="pc-acoes" style="margin-top:12px"><label class="btn" style="cursor:pointer">Enviar planilha (.xlsx, .xls ou .csv)<input type="file" id="dgRel" accept=".xlsx,.xls,.csv" hidden></label></div>' +

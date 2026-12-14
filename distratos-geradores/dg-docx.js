@@ -47,11 +47,12 @@
     var uf = String(d.uf || '').trim().toUpperCase();
     return 'na cidade de ' + String(d.municipio || '').trim() + ', Estado de ' + (UFS[uf] || uf) + ', na ' + [String(d.rua || '').trim(), d.numero ? 'nº ' + String(d.numero).trim() : '', String(d.complemento || '').trim(), d.bairro ? 'bairro ' + String(d.bairro).trim() : '', d.cep ? 'CEP ' + fmtCep(d.cep) : ''].filter(Boolean).join(', ');
   }
+  // pessoa física no mesmo formato do contrato original: "NOME, pessoa física, inscrita no CPF sob o nº …, com sede na cidade de …"
+  // (nacionalidade, estado civil, profissão e RG são opcionais: só entram se forem preenchidos)
   function pfQualif(d, endereco) {
-    var f = fem(d), o = f ? 'a' : 'o';
-    return [String(d.nacionalidade || (f ? 'brasileira' : 'brasileiro')).trim(), String(d.estadoCivil || '').trim(), String(d.profissao || '').trim()].filter(Boolean).join(', ') +
-      ', inscrit' + o + ' no CPF sob o nº ' + fmtCpf(d.documento) + ', portador' + (f ? 'a' : '') + ' da cédula de identidade RG nº ' + String(d.rg || '').trim() +
-      ', residente e domiciliad' + o + ' ' + endereco;
+    var extras = [String(d.nacionalidade || '').trim(), String(d.estadoCivil || '').trim(), String(d.profissao || '').trim()].filter(Boolean);
+    return (extras.length ? extras.join(', ') + ', ' : '') + 'pessoa física, inscrita no CPF sob o nº ' + fmtCpf(d.documento) +
+      (String(d.rg || '').trim() ? ', portadora da cédula de identidade RG nº ' + String(d.rg).trim() : '') + ', com sede ' + endereco;
   }
 
   /* ---------- campos de cada tipo ---------- */
@@ -64,7 +65,6 @@
     var f = [], pf = ehPF(d), req = function (k, rot) { if (!String(d[k] == null ? '' : d[k]).trim()) f.push(rot); };
     req('nome', pf ? 'Nome do gerador' : 'Razão social');
     if (!dig(d.documento)) f.push(pf ? 'CPF' : 'CNPJ'); else if (pf ? !cpfOk(d.documento) : !cnpjOk(d.documento)) f.push((pf ? 'CPF' : 'CNPJ') + ' válido');
-    if (pf) { req('rg', 'RG'); req('estadoCivil', 'Estado civil'); req('profissao', 'Profissão'); req('genero', 'Gênero'); }
     req('cep', 'CEP'); req('rua', 'Rua'); req('numero', 'Número'); req('bairro', 'Bairro'); req('municipio', 'Município'); req('uf', 'UF');
     if (d.cep && dig(d.cep).length !== 8) f.push('CEP com 8 números');
     req('instalacao', 'Número da instalação');
@@ -124,7 +124,7 @@
     if (tipo === 'd60') {
       if (pf) {
         xml = conta('qualificação da Locadora', trocarIntervalo(xml, ', pessoa jurídica de direito privado', ', doravante denominada', ', ' + pfQualif(d, 'na ' + endCompleto(d)), true));
-        xml = conta('“doravante denominada”', trocar(xml, ', doravante denominada simplesmente "Locadora"', ', doravante denominad' + (fem(d) ? 'a' : 'o') + ' simplesmente "Locadora"', false));
+        if (d.genero) xml = conta('“doravante denominada”', trocar(xml, ', doravante denominada simplesmente "Locadora"', ', doravante denominad' + (fem(d) ? 'a' : 'o') + ' simplesmente "Locadora"', false));
       } else {
         xml = conta('[Inserir CNPJ]', trocar(xml, '[Inserir CNPJ]', fmtCnpj(d.documento), false));
         xml = conta('[ENDEREÇO COMPLETO]', trocar(xml, '[ENDEREÇO COMPLETO]', endCompleto(d), false));
