@@ -335,7 +335,7 @@
     var ds = vencs.map(diaNum).filter(function (x) { return !isNaN(x); }); if (!ds.length) return null;
     var f = function (d) { var x = new Date(d * 864e5); return p2(x.getUTCDate()) + '/' + p2(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); };
     var h = hojeD || Math.floor((Date.now() - 3 * 3600e3) / 864e5), ini = Math.min.apply(null, ds), fim = Math.max.apply(null, ds);
-    return { entrada: { de: f(ini - 35), ate: f(h) }, liquidacao: { de: f(ini - 35), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 35), ate: f(h) }, protesto: { de: f(ini - 35), ate: f(h) } };
+    return { entrada: { de: f(ini - 35), ate: f(Math.min(h, fim)) }, liquidacao: { de: f(ini - 35), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 35), ate: f(h) }, protesto: { de: f(ini - 35), ate: f(h) } };
   }
 
   var nucleo = { N: N, lerMovimentacao: lerMovimentacao, juntarSicoob: juntarSicoob, cruzar: cruzar, duplicadosSicoob: duplicadosSicoob, mesmoNome: mesmoNome, periodosSugeridos: periodosSugeridos, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
@@ -578,7 +578,7 @@
       if (busca.parar) { l.res = 'não feito (parado)'; l.nivel = 'meio'; continue; }
       l.res = 'consultando e exportando…'; l.nivel = ''; l.inicio = Date.now(); desenharBusca();
       var relogio = setInterval(function () { l.tempo = Math.round((Date.now() - l.inicio) / 1000) + ' s'; var c = document.querySelector('#vsBusca tbody tr:nth-child(' + (busca.log.indexOf(l) + 1) + ') td:last-child'); if (c) c.textContent = l.tempo; }, 1000);
-      var t0 = Date.now(), r = await pedirMov('consulta', { tipo: TIPO_COD[l.t], de: l.de, ate: l.ate, empresa: emp }, 300000);
+      var t0 = Date.now(), r = await pedirMov('consulta', { tipo: TIPO_COD[l.t], de: l.de, ate: l.ate, empresa: emp }, 600000);
       clearInterval(relogio); l.tempo = Math.round((Date.now() - t0) / 1000) + ' s';
       if (!r.ok) {
         l.res = 'erro'; l.nivel = 'ruim'; l.det = r.erro || '';
@@ -640,7 +640,7 @@
         '<td>' + (a ? '<button class="btn ghost peq" data-tirasic="' + t + '">Tirar</button>' : '') + '</td></tr>';
     }).join('');
     el.innerHTML = '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Anexada</th><th>' + (sug ? 'Período para exportar' : 'Envie a planilha do sistema para ver os períodos') + '</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
-      '<p class="vs-dica">Cada tipo tem o seu período: <b>Vencido</b> vai de uma data anterior <b>até ontem</b>; <b>A vencer</b> vai de <b>hoje</b> até uma data posterior; <b>Entrada</b> e <b>Liquidação e baixa</b> vão de antes do primeiro vencimento da planilha até hoje.</p>';
+      '<p class="vs-dica">Cada tipo tem o seu período: <b>Vencido</b> vai de uma data anterior <b>até ontem</b>; <b>A vencer</b> vai de <b>hoje</b> até uma data posterior; <b>Entrada</b> vai de 35 dias antes do primeiro vencimento até o último vencimento (o boleto é emitido antes de vencer); <b>Liquidação e baixa</b> vai de 35 dias antes do primeiro vencimento até hoje.</p>';
     el.querySelectorAll('[data-tirasic]').forEach(function (b) { b.onclick = function () { sicArqs = sicArqs.filter(function (x) { return x.tipo !== b.dataset.tirasic; }); desenharSicoob(); desenharCriar(); }; });
   }
   function sicPronto() { return sicArqs.some(function (x) { return x.tipo === 'entrada'; }); }
