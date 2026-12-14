@@ -374,7 +374,7 @@
       '<div id="dgPMsg" style="margin-top:12px"></div>' +
       (ls.length ? '<h3 style="margin:18px 0 8px">Planilhas para completar</h3><div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Planilha</th><th>Geradores</th><th>Criada</th><th></th></tr></thead><tbody>' +
         ls.map(function (x) { return '<tr><td><b>' + esc(x.nome || 'Planilha') + '</b></td><td>' + esc(x.qtd || '') + '</td><td><small>' + esc(new Date(x.criadoEm).toLocaleDateString('pt-BR')) + ' · ' + esc(x.criadoPor || '') + '</small></td><td><div class="pc-acoes-linha">' +
-          '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(x.link) + '">Abrir</a><button class="btn ghost" data-cep="' + esc(x.id) + '">Completar endereços pelo CEP</button><button class="btn" data-gerar="' + esc(x.id) + '">Gerar os distratos</button></div></td></tr>'; }).join('') +
+          '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(x.link) + '">Abrir</a><button class="btn ghost" data-cep="' + esc(x.id) + '">Completar endereços pelo CEP</button><button class="btn" data-gerar="' + esc(x.id) + '">Gerar os distratos</button><button class="btn ghost" data-exclote="' + esc(x.id) + '" title="Tira a planilha da plataforma e manda para a lixeira do Google Drive. Os distratos já gerados por ela continuam em Distratos gerados.">Excluir</button></div></td></tr>'; }).join('') +
         '</tbody></table></div>' : '') +
       '<div id="dgPLog"></div></div>';
     var msg = function (h, cls) { var m = $('#dgPMsg'); m.className = 'pc-msg ' + (cls || ''); m.innerHTML = h; };
@@ -394,6 +394,16 @@
         toast('Planilha criada com ' + linhas.length + ' gerador(es)' + (falta ? '; ' + falta + ' com dado para completar' : '') + ' ✓');
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
     };
+    corpo.querySelectorAll('[data-exclote]').forEach(function (b) { b.onclick = async function () {
+      var x = achar(b.dataset.exclote);
+      if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Clique de novo para excluir'; setTimeout(function () { if (b.isConnected) { b.dataset.c = ''; b.textContent = 'Excluir'; } }, 4000); return; }
+      b.disabled = true; b.textContent = 'Excluindo…';
+      try {
+        await alterarRegistro(function (r) { r.lotes = r.lotes || {}; r.lotes[tipo] = (r.lotes[tipo] || []).filter(function (y) { return y.id !== x.id; }); return r; }, 'Planilha para completar excluída: ' + (x.nome || x.id));
+        var lixo = false; try { if (G() && G().lixeiraDrive) { await G().lixeiraDrive(x.id); lixo = true; } } catch (e) { /* aviso abaixo */ }
+        montar(tipo); toast('Planilha excluída da plataforma' + (lixo ? ' e enviada para a lixeira do Google Drive (dá para recuperar por 30 dias).' : '. Não consegui mandar para a lixeira do Google Drive; apague lá se quiser.') + ' Os distratos já gerados continuam em Distratos gerados.');
+      } catch (e) { toast('Não deu: ' + e.message); b.disabled = false; b.textContent = 'Excluir'; }
+    }; });
     corpo.querySelectorAll('[data-cep]').forEach(function (b) { b.onclick = async function () {
       if (!precisaG()) return; b.disabled = true;
       try {
