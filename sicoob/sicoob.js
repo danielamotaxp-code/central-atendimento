@@ -335,7 +335,7 @@
     var ds = vencs.map(diaNum).filter(function (x) { return !isNaN(x); }); if (!ds.length) return null;
     var f = function (d) { var x = new Date(d * 864e5); return p2(x.getUTCDate()) + '/' + p2(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); };
     var h = hojeD || Math.floor((Date.now() - 3 * 3600e3) / 864e5), ini = Math.min.apply(null, ds), fim = Math.max.apply(null, ds);
-    return { entrada: { de: f(ini - 45), ate: f(h) }, liquidacao: { de: f(ini - 45), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 45), ate: f(h) }, protesto: { de: f(ini - 45), ate: f(h) } };
+    return { entrada: { de: f(ini - 35), ate: f(h) }, liquidacao: { de: f(ini - 35), ate: f(h) }, vencido: { de: f(ini - JANELA_ANTES), ate: f(h - 1) }, avencer: { de: f(h), ate: f(Math.max(fim + JANELA_DEPOIS, h + 1)) }, prorrogacao: { de: f(ini - 35), ate: f(h) }, protesto: { de: f(ini - 35), ate: f(h) } };
   }
 
   var nucleo = { N: N, lerMovimentacao: lerMovimentacao, juntarSicoob: juntarSicoob, cruzar: cruzar, duplicadosSicoob: duplicadosSicoob, mesmoNome: mesmoNome, periodosSugeridos: periodosSugeridos, numero: numero, dataBR: dataBR, docPadrao: docPadrao, categoria: categoria, classificar: classificar, nivelDe: nivelDe, passa: passa, textoFiltro: textoFiltro,
@@ -525,6 +525,8 @@
       '<div class="vs-linha"><div class="field"><label for="vsBDe">Vencimentos de</label><input type="date" id="vsBDe" value="' + esc(de) + '"></div>' +
       '<div class="field"><label for="vsBAte">até</label><input type="date" id="vsBAte" value="' + esc(ate) + '"></div>' +
       '<div class="field"><label for="vsBEmp">Empresa no Sicoob</label><select id="vsBEmp">' + EMPRESAS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === emp ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></div></div>' +
+      '<label class="vs-dica" style="display:block;margin-top:8px"><input type="checkbox" id="vsBProrr"' + ($('#vsBProrr') && $('#vsBProrr').checked ? ' checked' : '') + '> Buscar também a Prorrogação (opcional; deixa a busca mais demorada)</label>' +
+      '<p class="vs-dica" style="margin:6px 0 0">Tempo esperado: a <b>Entrada</b> e a <b>Liquidação e baixa</b> são as maiores (um mês de vencimentos tem cerca de 150 páginas no Sicoob, mais ou menos 1 minuto cada); Vencido e A vencer levam segundos.</p>' +
       '<div class="vs-linha" style="margin-top:10px"><button class="btn" id="vsBuscar"' + (pronto && !busca.rodando ? '' : ' disabled') + '>' + (busca.rodando ? 'Buscando…' : 'Buscar no Sicoob') + '</button>' +
       (busca.rodando ? '<button class="btn ghost" id="vsBParar">Parar</button>' : '') + '<button class="btn ghost peq" id="vsBConf">Conferir de novo</button><span class="vs-dica" id="vsBuscaSt">' + stTxt + '</span></div>' +
       (busca.log.length ? '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Período</th><th>Resultado</th><th>Tempo</th></tr></thead><tbody>' +
@@ -558,16 +560,17 @@
   async function buscarNoSicoob() {
     var de = brDeIso($('#vsBDe').value), ate = brDeIso($('#vsBAte').value), emp = $('#vsBEmp').value;
     if (!de || !ate || diaNum(de) > diaNum(ate)) return toast('Escolha o período: a data inicial antes da final.');
-    var per = periodosSugeridos([de, ate]), ordem = ['entrada', 'liquidacao', 'vencido', 'avencer', 'prorrogacao'];
+    var per = periodosSugeridos([de, ate]), ordem = ['entrada', 'liquidacao', 'vencido', 'avencer'].concat($('#vsBProrr') && $('#vsBProrr').checked ? ['prorrogacao'] : []);
     busca = { rodando: true, parar: false, st: busca.st, log: ordem.map(function (t) { return { t: t, tipo: TIPOS_MOV[t], de: per[t].de, ate: per[t].ate, res: 'na fila', nivel: '' }; }) };
     desenharBusca();
     var novos = [];
     for (var i = 0; i < ordem.length; i++) {
       var l = busca.log[i];
       if (busca.parar) { l.res = 'não feito (parado)'; l.nivel = 'meio'; continue; }
-      l.res = 'consultando e exportando…'; l.nivel = ''; desenharBusca();
+      l.res = 'consultando e exportando…'; l.nivel = ''; l.inicio = Date.now(); desenharBusca();
+      var relogio = setInterval(function () { l.tempo = Math.round((Date.now() - l.inicio) / 1000) + ' s'; var c = document.querySelector('#vsBusca tbody tr:nth-child(' + (busca.log.indexOf(l) + 1) + ') td:last-child'); if (c) c.textContent = l.tempo; }, 1000);
       var t0 = Date.now(), r = await pedirMov('consulta', { tipo: TIPO_COD[l.t], de: l.de, ate: l.ate, empresa: emp }, 300000);
-      l.tempo = Math.round((Date.now() - t0) / 1000) + ' s';
+      clearInterval(relogio); l.tempo = Math.round((Date.now() - t0) / 1000) + ' s';
       if (!r.ok) {
         l.res = 'erro'; l.nivel = 'ruim'; l.det = r.erro || '';
         if (r.motivo === 'login' || r.motivo === 'aba' || r.motivo === 'seguranca') { busca.parar = true; for (var j = i + 1; j < ordem.length; j++) { busca.log[j].res = 'não feito'; busca.log[j].nivel = 'meio'; } break; }
