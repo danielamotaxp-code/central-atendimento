@@ -56,8 +56,8 @@
 
   /* ---------- campos de cada tipo ---------- */
   var TIPOS = {
-    sem: { nome: 'Distrato sem pendências', arquivo: 'modelo-sem-pendencias.docx', prefixo: 'Distrato Usina Sem Pendências - Watt Wise' },
-    d60: { nome: 'Distrato com 60 dias úteis', arquivo: 'modelo-60-dias.docx', prefixo: 'Distrato 60 dias úteis - Watt Wise' }
+    sem: { nome: 'Distrato sem pendências', arquivo: 'modelo-sem-pendencias.docx', prefixo: 'Distrato Usina - Watt Wise' },
+    d60: { nome: 'Distrato com 60 dias úteis', arquivo: 'modelo-60-dias.docx', prefixo: 'Distrato Usina - Watt Wise' }
   };
   // o que falta para gerar (lista de nomes de campos)
   function faltando(tipo, d) {
