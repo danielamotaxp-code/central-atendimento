@@ -784,6 +784,7 @@
       ouvidorias: '<path d="M3 10v4l3 .5L14 19V5L6 9.5z"/><path d="M18 9a4 4 0 010 6M7 15l1 5h3l-1-4"/>',
       contratos: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h4M14 18l3-3 1.5 1.5-3 3H14z"/>',
       distratos: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M10 12l5 5M15 12l-5 5"/>',
+      'distratos-geradores': '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M10 12l5 5M15 12l-5 5"/>',
       sicoob: '<rect x="2.5" y="5" width="15" height="11" rx="1.5"/><path d="M6 8.5v4M9 8.5v4M12 8.5v4"/><circle cx="17" cy="16.5" r="3.3"/><path d="M19.5 19l2.5 2.5"/>',
       cib: '<path d="M3 20h18M5 20V10l7-5 7 5v10"/><path d="M9 20v-5h6v5M9 11h6"/>',
       'cib-ws': '<path d="M3 20h18M5 20V10l7-5 7 5v10"/><path d="M9 20v-5h6v5M9 11h6"/>',

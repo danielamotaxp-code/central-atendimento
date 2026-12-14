@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<script src="/central-atendimento/kit/modulo.js?v=3" data-modulo="distratos-geradores"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Distratos de Geradores</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../contratos/estilo.css?v=1">
+<link rel="stylesheet" href="../contratos/embutido.css?v=1">
+<link rel="stylesheet" href="../contratos/parceiros.css?v=3">
+<style>
+:root { --accent: #d23c80; --accent-soft: #fbe4ef; }
+.tipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.cartao-tipo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;font:inherit;color:var(--ink);
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer}
+.cartao-tipo:hover,.cartao-tipo:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:0}
+.cartao-tipo .ct-ini{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font:700 16px var(--f-display);background:var(--accent-soft);color:var(--accent)}
+.cartao-tipo strong{display:block;font-family:var(--f-display);font-size:17px}
+.cartao-tipo small{display:block;color:var(--muted);margin-top:3px;line-height:1.4}
+.cartao-tipo .ct-seta{color:var(--accent);font-size:20px}
+.tipo{display:flex;flex-direction:column;gap:20px}
+.tipo[hidden],#inicio[hidden]{display:none!important}
+#inicio{display:flex;flex-direction:column;gap:16px}
+.tit-tipo{font-family:var(--f-display);font-size:24px;margin:0}
+.voltar{align-self:flex-start;font:600 14px var(--f-body);color:var(--accent);background:none;border:0;padding:0;cursor:pointer}
+.dg-pessoa{display:flex;gap:8px;flex-wrap:wrap}
+.dg-pessoa label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;font-weight:600}
+.dg-pessoa label{text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink);margin:0}
+.dg-pessoa input{accent-color:var(--accent);width:auto;margin:0}
+.dg-pessoa label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.dg-anexo{border:2px dashed var(--line);border-radius:14px;padding:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.dg-anexo.cheio{border-style:solid;border-color:var(--accent);background:var(--accent-soft)}
+.dg-tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--bg);border:1px solid var(--line)}
+.dg-tag.ok{background:#e3f4ea;border-color:#bfe3cc;color:#0f7a3d}
+.dg-tag.espera{background:#fff4cc;border-color:#f0dc8a;color:#8a6100}
+.dg-passos{margin:6px 0 0;padding-left:20px;line-height:1.6}
+.dg-lido{font-size:13.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header class="top">
+    <div>
+      <h1>Distratos de Geradores</h1>
+      <p class="sub">Distratos dos contratos de locação das usinas da WattWise (Cooperativa Wisecoop). Cada distrato sai em Word e em PDF.</p>
+    </div>
+  </header>
+  <section id="inicio" aria-label="Tipos de distrato">
+    <h2 class="tit-tipo">Qual distrato você vai fazer?</h2>
+    <div class="tipos">
+      <button type="button" class="cartao-tipo" data-tipo="sem"><span class="ct-ini" aria-hidden="true">SP</span><span><strong>Distrato sem pendências</strong><small>Encerra o contrato na assinatura, com quitação total; o gerador pede a troca de titularidade na hora.</small></span><span class="ct-seta" aria-hidden="true">→</span></button>
+      <button type="button" class="cartao-tipo" data-tipo="d60"><span class="ct-ini" aria-hidden="true">60</span><span><strong>Distrato com 60 dias úteis</strong><small>Quando o gerador pediu o encerramento: 60 dias úteis de transição antes da troca de titularidade.</small></span><span class="ct-seta" aria-hidden="true">→</span></button>
+    </div>
+  </section>
+  <section class="tipo" id="tipo-sem" hidden></section>
+  <section class="tipo" id="tipo-d60" hidden></section>
+</div>
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+<script src="../contratos/vendor/jszip.min.js"></script>
+<script src="../sicoob/vendor/xlsx.bundle.js"></script>
+<script src="dg-docx.js?v=2"></script>
+<script src="dg.js?v=1"></script>
+</body>
+</html>

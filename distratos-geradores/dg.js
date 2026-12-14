@@ -1,0 +1,430 @@
+/*
+ * Distratos de Geradores (WattWise) — tela. Pedido da Daniela em 14/12/2026.
+ * Dois tipos, cada um com a sua página: sem pendências ('sem') e 60 dias úteis ('d60').
+ * Em cada um: Novo distrato (anexar o contrato do gerador para tirar os dados, ou digitar; pessoa jurídica ou física),
+ * Planilha (uma planilha do Google por tipo, para gerar vários de uma vez) e Distratos gerados (Word, PDF, editar, excluir).
+ * Arquivos em central-atendimento-dados/distratos-geradores/:
+ *   modelo-sem-pendencias.docx · modelo-60-dias.docx · registro.json { planilhas: { sem, d60 }, gerados: [...] }
+ *   gerados/<tipo>/<AAAA-MM>/<arquivo>.docx (+ .pdf, feito pela automação do repositório) e o contrato original anexado.
+ */
+(function (raiz) {
+  'use strict';
+  var D = raiz.DistratoGeradores;
+  var REPO = 'danielamotaxp-code/central-atendimento-dados', PASTA = 'distratos-geradores';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var p2 = function (n) { return ('0' + n).slice(-2); };
+  function hojeBR() { var d = new Date(); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(); }
+  function isoDe(br) { var p = D.partes(br); return p ? p.a + '-' + p2(p.m) + '-' + p2(p.d) : ''; }
+  function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5200); }
+  function quem() { return (raiz.PLAT && PLAT.usuario && PLAT.usuario.nome) || 'equipe'; }
+
+  /* ---------- GitHub ---------- */
+  function token() { return raiz.PLAT && PLAT.token; }
+  function url(arq) { return 'https://api.github.com/repos/' + REPO + '/contents/' + (PASTA + '/' + arq).split('/').map(encodeURIComponent).join('/'); }
+  async function gh(metodo, arq, corpo, raw) {
+    return fetch(url(arq) + (metodo === 'GET' ? '?t=' + Date.now() : ''), { method: metodo, cache: 'no-store',
+      headers: Object.assign({ Authorization: 'Bearer ' + token(), Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' }, corpo ? { 'Content-Type': 'application/json' } : {}),
+      body: corpo ? JSON.stringify(corpo) : undefined });
+  }
+  function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  function b64Texto(t) { return b64(new TextEncoder().encode(t)); }
+  async function lerJson(arq, padrao) {
+    var r = await gh('GET', arq); if (r.status === 404) return { valor: padrao, sha: null };
+    if (!r.ok) throw new Error('Não consegui ler ' + arq + ' (' + r.status + ').');
+    var j = await r.json(), txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, '')), function (c) { return c.charCodeAt(0); }));
+    return { valor: txt ? JSON.parse(txt) : padrao, sha: j.sha };
+  }
+  async function lerBytes(arq) { var r = await gh('GET', arq, null, true); if (!r.ok) throw new Error('Não consegui baixar ' + arq + ' (' + r.status + ').'); return new Uint8Array(await r.arrayBuffer()); }
+  async function existe(arq) { var r = await gh('GET', arq); return r.ok; }
+  async function gravar(arq, bytes, msg) {
+    for (var t = 0; t < 4; t++) {
+      var a = await gh('GET', arq), sha = a.ok ? (await a.json()).sha : undefined;
+      var r = await gh('PUT', arq, { message: msg + ' (' + quem() + ')', content: b64(bytes), sha: sha });
+      if (r.ok) return;
+      if ((r.status === 409 || r.status === 422) && t < 3) { await new Promise(function (ok) { setTimeout(ok, 600 * (t + 1)); }); continue; }
+      throw new Error('Não consegui salvar ' + arq + ' (' + r.status + ').');
+    }
+  }
+  async function apagar(arq, msg) {
+    var a = await gh('GET', arq); if (!a.ok) return;
+    var r = await gh('DELETE', arq, { message: msg + ' (' + quem() + ')', sha: (await a.json()).sha });
+    if (!r.ok && r.status !== 404) throw new Error('Não consegui apagar ' + arq + ' (' + r.status + ').');
+  }
+  async function alterarRegistro(fn, msg) {
+    for (var t = 0; t < 4; t++) {
+      var a = await lerJson('registro.json', { planilhas: {}, gerados: [] }), novo = fn(a.valor || { planilhas: {}, gerados: [] });
+      var r = await gh('PUT', 'registro.json', { message: msg + ' (' + quem() + ')', content: b64Texto(JSON.stringify(novo, null, 1) + '\n'), sha: a.sha || undefined });
+      if (r.ok) { registro = novo; return novo; }
+      if ((r.status === 409 || r.status === 422) && t < 3) { await new Promise(function (ok) { setTimeout(ok, 600 * (t + 1)); }); continue; }
+      throw new Error('Não consegui salvar o registro (' + r.status + ').');
+    }
+  }
+
+  /* ---------- Google Planilhas ---------- */
+  function G() { return raiz.PLAT && PLAT.google; }
+  function googleOk() { var g = G(); return !!(g && g.conectado && g.conectado()); }
+  async function api(metodo, caminho, corpo) {
+    var g = G(), t = g && g.token && g.token();
+    if (!t) throw new Error('Conecte o Google (botão no topo da página) e tente de novo.');
+    var r = await fetch('https://sheets.googleapis.com/v4/spreadsheets' + caminho, { method: metodo, headers: Object.assign({ Authorization: 'Bearer ' + t }, corpo ? { 'Content-Type': 'application/json' } : {}), body: corpo ? JSON.stringify(corpo) : undefined });
+    if (!r.ok) { var m = ''; try { m = (await r.json()).error.message; } catch (e) { /* sem corpo */ } throw new Error('Google Planilhas: ' + (m || r.status)); }
+    return r.json();
+  }
+  var ABA = 'Distratos';
+  // colunas da planilha de cada tipo (chave do dado → título)
+  function colunas(tipo) {
+    return [['situacao', 'Situação'], ['pessoa', 'Tipo de pessoa'], ['nome', 'Gerador (nome ou razão social)'], ['documento', 'CNPJ / CPF'],
+      ['rg', 'RG (pessoa física)'], ['nacionalidade', 'Nacionalidade (pessoa física)'], ['estadoCivil', 'Estado civil (pessoa física)'], ['profissao', 'Profissão (pessoa física)'], ['genero', 'Gênero (pessoa física)'],
+      ['cep', 'CEP'], ['rua', 'Rua'], ['numero', 'Número'], ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['municipio', 'Município'], ['uf', 'UF'],
+      ['instalacao', 'Número da instalação'], ['dataContrato', 'Data do contrato original'],
+      tipo === 'sem' ? ['enderecoUsina', 'Endereço da usina'] : ['dataSolicitacao', 'Data da solicitação de encerramento'],
+      ['dataDistrato', 'Data do distrato'], ['falta', 'O que falta'], ['geradoEm', 'Gerado em'], ['arquivo', 'Arquivo'], ['obs', 'Observação'], ['id', 'Id (não alterar)']];
+  }
+  var SITUACOES = ['Gerar', 'Gerado', 'Falta dado', 'Não gerar'];
+  function L(i) { var s = ''; i++; while (i > 0) { var r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; }
+  function cor(h) { return { red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255, blue: parseInt(h.slice(4, 6), 16) / 255 }; }
+  function pedidosFormato(tipo, sid, nlin) {
+    var cols = colunas(tipo), nc = cols.length, ix = function (k) { return cols.findIndex(function (c) { return c[0] === k; }); };
+    var tudo = { sheetId: sid, startRowIndex: 0, endRowIndex: nlin, startColumnIndex: 0, endColumnIndex: nc };
+    var col = function (k) { var i = ix(k); return { sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: i, endColumnIndex: i + 1 }; };
+    var lista = function (k, vals) { return { setDataValidation: { range: col(k), rule: { condition: { type: 'ONE_OF_LIST', values: vals.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } }; };
+    var regra = function (k, texto, fundo, letra) { return { addConditionalFormatRule: { index: 0, rule: { ranges: [col(k)], booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: texto }] }, format: { backgroundColor: cor(fundo), textFormat: { foregroundColor: cor(letra), bold: true } } } } } }; };
+    var borda = { style: 'SOLID', color: cor('9aa3b5') }, pf = ix('rg'), pfFim = ix('genero');
+    var S = L(ix('pessoa'));
+    return [
+      { repeatCell: { range: tudo, cell: { userEnteredFormat: { textFormat: { fontFamily: 'Arial', fontSize: 12 }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.fontSize,userEnteredFormat.horizontalAlignment,userEnteredFormat.verticalAlignment,userEnteredFormat.wrapStrategy' } },
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nc }, cell: { userEnteredFormat: { backgroundColor: cor('1f2a44'), textFormat: { fontFamily: 'Arial', fontSize: 12, bold: true, foregroundColor: cor('ffffff') } } }, fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat' } },
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: pf, endColumnIndex: pfFim + 1 }, cell: { userEnteredFormat: { backgroundColor: cor('6b3fa0') } }, fields: 'userEnteredFormat.backgroundColor' } },
+      { updateBorders: { range: tudo, top: borda, bottom: borda, left: borda, right: borda, innerHorizontal: borda, innerVertical: borda } },
+      lista('situacao', SITUACOES), lista('pessoa', ['Pessoa jurídica', 'Pessoa física']), lista('genero', ['Masculino', 'Feminino']),
+      lista('estadoCivil', ['solteiro', 'solteira', 'casado', 'casada', 'divorciado', 'divorciada', 'viúvo', 'viúva', 'em união estável']),
+      lista('uf', Object.keys(D.UFS)),
+      regra('situacao', 'Gerado', 'e3f4ea', '0f7a3d'), regra('situacao', 'Falta dado', 'fde8e6', 'b42318'), regra('situacao', 'Gerar', 'fff4cc', '8a6100'), regra('situacao', 'Não gerar', 'eceef4', '5d6580'),
+      // pessoa física: campos de PF vazios ficam amarelos
+      { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: pf, endColumnIndex: pfFim + 1 }], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=AND($' + S + '2="Pessoa física";LEN(TRIM(' + L(pf) + '2))=0)' }] }, format: { backgroundColor: cor('fff4cc') } } } } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 0, endIndex: nc }, properties: { pixelSize: 160 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('nome'), endIndex: ix('nome') + 1 }, properties: { pixelSize: 320 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('rua'), endIndex: ix('rua') + 1 }, properties: { pixelSize: 260 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('falta'), endIndex: ix('falta') + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('arquivo'), endIndex: ix('obs') + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('id'), endIndex: ix('id') + 1 }, properties: { hiddenByUser: true }, fields: 'hiddenByUser' } },
+      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 52 }, fields: 'pixelSize' } },
+      { setBasicFilter: { filter: { range: tudo } } }
+    ].concat(tipo === 'sem' ? [{ updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('enderecoUsina'), endIndex: ix('enderecoUsina') + 1 }, properties: { pixelSize: 340 }, fields: 'pixelSize' } }] : []);
+  }
+  function linhaDe(tipo, d) { return colunas(tipo).map(function (c) { return d[c[0]] == null ? '' : String(d[c[0]]); }); }
+  async function lerPlanilha(tipo) {
+    var reg = registro.planilhas && registro.planilhas[tipo]; if (!reg) return null;
+    var j = await api('GET', '/' + reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1:ZZ") + '?valueRenderOption=FORMATTED_VALUE');
+    var v = j.values || [], cab = (v[0] || []).map(String), cols = colunas(tipo);
+    var pos = {}; cols.forEach(function (c) { var i = cab.indexOf(c[1]); pos[c[0]] = i; });
+    return { reg: reg, cab: cab, pos: pos, linhas: v.slice(1).map(function (l, i) { var d = { _linha: i + 2 }; cols.forEach(function (c) { d[c[0]] = pos[c[0]] >= 0 ? String(l[pos[c[0]]] == null ? '' : l[pos[c[0]]]).trim() : ''; }); return d; }) };
+  }
+  async function escreverCelulas(id, dados) { if (dados.length) await api('POST', '/' + id + '/values:batchUpdate', { valueInputOption: 'RAW', data: dados }); }
+  async function criarPlanilha(tipo, linhas) {
+    var cols = colunas(tipo), nlin = Math.max(linhas.length + 1, 30);
+    var p = await api('POST', '', { properties: { title: 'Distratos de Geradores – ' + D.TIPOS[tipo].nome.replace(/^Distrato /, '') + ' (WattWise)', locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
+      sheets: [{ properties: { title: ABA, gridProperties: { rowCount: nlin, columnCount: cols.length, frozenRowCount: 1, frozenColumnCount: 3 } } }] });
+    var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId;
+    await api('PUT', '/' + id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + '?valueInputOption=RAW', { values: [cols.map(function (c) { return c[1]; })].concat(linhas.map(function (d) { return linhaDe(tipo, d); })) });
+    await api('POST', '/' + id + ':batchUpdate', { requests: pedidosFormato(tipo, sid, nlin) });
+    return { id: id, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
+  }
+
+  /* ---------- relatório de usinas (GetUsinaReport) → linhas da planilha ---------- */
+  function lerRelatorio(bytes) {
+    var wb = raiz.XLSX.read(bytes, { type: 'array', cellDates: true }), m = raiz.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    var N = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); };
+    var cab = (m[0] || []).map(N), ix = function (re) { return cab.findIndex(function (c) { return re.test(c); }); };
+    var iI = ix(/^numero instala/), iG = ix(/^gerador$/), iD = ix(/^cnpj\/cpf$|^cnpj|^cpf/), iA = ix(/^data de assinatura/), iO = ix(/^observa/), iR = ix(/^responsavel/);
+    if (iI < 0 || iG < 0) throw new Error('Não achei as colunas "Número instalação" e "Gerador". Use o relatório de usinas do sistema da WattWise.');
+    return m.slice(1).filter(function (l) { return D.dig(l[iI]).length >= 9; }).map(function (l) {
+      var doc = String(l[iD] || '').trim(), pf = D.dig(doc).length === 11, a = l[iA];
+      return { situacao: 'Gerar', pessoa: pf ? 'Pessoa física' : 'Pessoa jurídica', nome: String(l[iG] || '').trim(), documento: pf ? D.fmtCpf(doc) : D.fmtCnpj(doc),
+        instalacao: D.dig(l[iI]), dataContrato: a instanceof Date ? D.dataBR(a) : D.dataBR(String(a || '').slice(0, 10)), obs: [String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
+        id: 'g' + D.dig(l[iI]) };
+    });
+  }
+
+  /* ---------- PDF do contrato → texto ---------- */
+  var pdfLib = null;
+  async function textoDoPdf(file) {
+    if (!pdfLib) { pdfLib = await import(new URL('vendor/pdfjs/pdf.min.mjs', location.href).href); pdfLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href; }
+    var doc = await pdfLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, txt = '';
+    for (var i = 1; i <= doc.numPages; i++) { var c = await (await doc.getPage(i)).getTextContent(); txt += c.items.map(function (x) { return x.str; }).join(' ') + '\n'; }
+    return txt;
+  }
+
+  /* ---------- gerar o Word ---------- */
+  var modelos = {};
+  async function modelo(tipo) { if (!modelos[tipo]) modelos[tipo] = await lerBytes(D.TIPOS[tipo].arquivo); return modelos[tipo]; }
+  async function gerarWord(tipo, d) {
+    var z = await raiz.JSZip.loadAsync(await modelo(tipo)), x = await z.file('word/document.xml').async('string'), r = D.preencher(tipo, x, d);
+    z.file('word/document.xml', r.xml);
+    return { bytes: await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), avisos: r.avisos };
+  }
+  function baixar(bytes, nome, tipoMime) {
+    var a = document.createElement('a'), u = URL.createObjectURL(new Blob([bytes], { type: tipoMime || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  // gera, guarda no repositório e registra; 'antigo' = registro que está sendo editado (os arquivos dele saem se o nome mudou)
+  async function gerarEGuardar(tipo, d, contratoPdf, antigo, extra) {
+    d = Object.assign({}, d); if (!d.dataDistrato) d.dataDistrato = hojeBR();
+    var f = D.faltando(tipo, d); if (f.length) throw new Error('Falta: ' + f.join(', '));
+    var w = await gerarWord(tipo, d), nome = D.nomeArquivo(tipo, d), p = D.partes(d.dataDistrato), dir = 'gerados/' + tipo + '/' + p.a + '-' + p2(p.m) + '/';
+    var caminho = dir + nome, base = caminho.replace(/\.docx$/, '');
+    await gravar(caminho, w.bytes, 'Distrato de gerador: ' + d.nome);
+    var contrato = antigo && antigo.contrato || null;
+    if (contratoPdf) { contrato = base + ' - contrato original.pdf'; await gravar(contrato, new Uint8Array(await contratoPdf.arrayBuffer()), 'Contrato original: ' + d.nome); }
+    if (antigo && antigo.caminho && antigo.caminho !== caminho) {
+      await apagar(antigo.caminho, 'Distrato editado'); await apagar(antigo.caminho.replace(/\.docx$/, '.pdf'), 'Distrato editado');
+      if (antigo.contrato && antigo.contrato !== contrato) { var novoC = base + ' - contrato original.pdf'; try { await gravar(novoC, await lerBytes(antigo.contrato), 'Contrato original: ' + d.nome); await apagar(antigo.contrato, 'Distrato editado'); contrato = novoC; } catch (e) { /* fica onde estava */ } }
+    } else if (antigo && antigo.caminho === caminho) await apagar(caminho.replace(/\.docx$/, '.pdf'), 'PDF refeito'); // o PDF é refeito pela automação
+    var item = { id: antigo ? antigo.id : 'd' + Date.now().toString(36), tipo: tipo, dados: limparDados(d), arquivo: nome, caminho: caminho, contrato: contrato,
+      em: new Date().toISOString(), por: quem(), criadoEm: antigo ? antigo.criadoEm || antigo.em : new Date().toISOString(), criadoPor: antigo ? antigo.criadoPor || antigo.por : quem() };
+    if (antigo && antigo.planilhaId) item.planilhaId = antigo.planilhaId; if (extra) Object.assign(item, extra);
+    await alterarRegistro(function (r) { r.gerados = (r.gerados || []).filter(function (x) { return x.id !== item.id; }).concat([item]); return r; }, (antigo ? 'Distrato editado: ' : 'Distrato gerado: ') + d.nome);
+    return { item: item, bytes: w.bytes, avisos: w.avisos };
+  }
+  function limparDados(d) { var o = {}; ['pessoa', 'nome', 'documento', 'rg', 'nacionalidade', 'estadoCivil', 'profissao', 'genero', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'municipio', 'uf', 'instalacao', 'dataContrato', 'dataSolicitacao', 'enderecoUsina', 'dataDistrato'].forEach(function (k) { if (d[k] != null && String(d[k]).trim() !== '') o[k] = String(d[k]).trim(); }); return o; }
+
+  /* ---------- CEP ---------- */
+  async function viaCep(cep) {
+    var d = D.dig(cep); if (d.length !== 8) return null;
+    try { var j = await (await fetch('https://viacep.com.br/ws/' + d + '/json/')).json(); return j && !j.erro ? { rua: j.logradouro, bairro: j.bairro, municipio: j.localidade, uf: j.uf } : null; } catch (e) { return null; }
+  }
+
+  /* =================== tela de cada tipo =================== */
+  var registro = { planilhas: {}, gerados: [] }, estado = {};
+  function st(tipo) { if (!estado[tipo]) estado[tipo] = { aba: 'novo', d: { pessoa: 'Pessoa jurídica', dataDistrato: hojeBR() }, pdf: null, lido: null, editando: null, busca: '' }; return estado[tipo]; }
+  var CAMPOS_PF = [['rg', 'RG', 'Ex.: MG-12.345.678'], ['nacionalidade', 'Nacionalidade', 'brasileiro / brasileira'], ['estadoCivil', 'Estado civil', 'casado, solteira…'], ['profissao', 'Profissão', 'Ex.: empresário']];
+
+  function montar(tipo) {
+    var sec = $('#tipo-' + tipo), s = st(tipo), T = D.TIPOS[tipo];
+    sec.innerHTML = '<button type="button" class="voltar" data-voltar>← Tipos de distrato</button>' +
+      '<div><h2 class="tit-tipo">' + esc(T.nome) + '</h2><p class="muted pc-lead">' + (tipo === 'sem'
+        ? 'Encerra o contrato de locação da usina na assinatura, com quitação total, e o gerador pede a troca de titularidade na Cemig na hora.'
+        : 'Para quando o gerador pediu o encerramento: 60 dias úteis de transição; depois o gerador tem 5 dias úteis para pedir a troca de titularidade.') +
+      ' O distrato sai em <b>Word</b> e em <b>PDF</b>.</p></div>' +
+      '<div class="pc-abas" role="tablist">' + [['novo', s.editando ? 'Editar distrato' : 'Novo distrato'], ['planilha', 'Planilha (vários de uma vez)'], ['gerados', 'Distratos gerados <span class="dg-qtd"></span>']].map(function (a) {
+        return '<button type="button" role="tab" data-aba="' + a[0] + '" aria-selected="' + (s.aba === a[0]) + '">' + a[1] + '</button>'; }).join('') + '</div><div class="dg-corpo"></div>';
+    sec.querySelectorAll('[data-aba]').forEach(function (b) { b.onclick = function () { s.aba = b.dataset.aba; montar(tipo); }; });
+    var qt = (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).length; sec.querySelector('.dg-qtd').textContent = qt ? '(' + qt + ')' : '';
+    var corpo = sec.querySelector('.dg-corpo');
+    if (s.aba === 'novo') telaNovo(tipo, corpo); else if (s.aba === 'planilha') telaPlanilha(tipo, corpo); else telaGerados(tipo, corpo);
+  }
+
+  /* ---------- Novo / editar distrato ---------- */
+  function campo(k, rot, val, ph, extra) {
+    return '<div class="field"><label for="dg_' + k + '">' + rot + '</label><input id="dg_' + k + '" data-k="' + k + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '" autocomplete="off"' + (extra || '') + '></div>';
+  }
+  function telaNovo(tipo, corpo) {
+    var s = st(tipo), d = s.d, pf = /f[íi]sica/i.test(d.pessoa || '');
+    corpo.innerHTML = '<div class="pc-layout"><div class="pc-form card" style="padding:18px">' +
+      (s.editando ? '<p class="note">Editando o distrato de <b>' + esc(s.editando.dados.nome) + '</b>. Ao gerar de novo, o Word e o PDF antigos são trocados. <button type="button" class="btn ghost peq" id="dgCancelaEd">Cancelar edição</button></p>' : '') +
+      '<fieldset class="pc-grupo"><legend>1. Contrato do gerador (opcional)</legend>' +
+        '<div class="dg-anexo' + (s.pdf ? ' cheio' : '') + '"><input type="file" id="dgPdf" accept="application/pdf,.pdf" hidden><button type="button" class="btn ghost" id="dgPdfBtn">' + (s.pdf ? 'Trocar o contrato' : 'Anexar o contrato (PDF)') + '</button>' +
+        '<span class="muted">' + (s.pdf ? '📄 <b>' + esc(s.pdf.name) + '</b> — os dados encontrados já foram colocados abaixo. Confira tudo antes de gerar.' : 'A plataforma lê o contrato de locação da usina e preenche os dados do gerador. O contrato fica guardado junto com o distrato.') + '</span></div>' +
+        (s.lido ? '<p class="dg-lido muted">Encontrado no contrato: ' + (Object.keys(s.lido).length ? Object.keys(s.lido).map(function (k) { return '<b>' + esc(k) + '</b>'; }).join(', ') : 'nada (preencha à mão)') + '.</p>' : '') +
+      '</fieldset>' +
+      '<fieldset class="pc-grupo"><legend>2. Gerador</legend><div class="dg-pessoa">' +
+        ['Pessoa jurídica', 'Pessoa física'].map(function (p) { return '<label><input type="radio" name="dgPessoa" value="' + p + '"' + ((d.pessoa || 'Pessoa jurídica') === p ? ' checked' : '') + '> ' + p + '</label>'; }).join('') + '</div>' +
+        '<div class="pc-grade">' + campo('nome', pf ? 'Nome completo' : 'Razão social', d.nome, pf ? 'Como no documento' : 'Como no cartão CNPJ') + campo('documento', pf ? 'CPF' : 'CNPJ', d.documento, pf ? '000.000.000-00' : '00.000.000/0000-00', ' inputmode="numeric"') + '</div>' +
+        (pf ? '<div class="pc-grade">' + CAMPOS_PF.map(function (c) { return campo(c[0], c[1], d[c[0]], c[2]); }).join('') +
+          '<div class="field"><label for="dg_genero">Gênero (para “inscrito/inscrita”, “portador/portadora”)</label><select id="dg_genero" data-k="genero"><option value="">Escolha…</option>' + ['Masculino', 'Feminino'].map(function (g) { return '<option' + (d.genero === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div></div>' : '') +
+      '</fieldset>' +
+      '<fieldset class="pc-grupo"><legend>3. Endereço do gerador (' + (pf ? 'residência' : 'sede') + ')</legend><div class="pc-grade">' +
+        campo('cep', 'CEP', d.cep, '00000-000', ' inputmode="numeric"') + campo('rua', 'Rua / avenida', d.rua) + campo('numero', 'Número', d.numero) + campo('complemento', 'Complemento', d.complemento, 'Sala, apto… (se houver)') +
+        campo('bairro', 'Bairro', d.bairro) + campo('municipio', 'Município', d.municipio) +
+        '<div class="field"><label for="dg_uf">Estado</label><select id="dg_uf" data-k="uf"><option value="">Escolha…</option>' + Object.keys(D.UFS).map(function (u) { return '<option value="' + u + '"' + (d.uf === u ? ' selected' : '') + '>' + D.UFS[u] + '</option>'; }).join('') + '</select></div></div></fieldset>' +
+      '<fieldset class="pc-grupo"><legend>4. Contrato e distrato</legend><div class="pc-grade">' +
+        campo('instalacao', 'Número da instalação da usina', d.instalacao, '30xxxxxxxx', ' inputmode="numeric"') +
+        campo('dataContrato', 'Data do contrato original', isoDe(d.dataContrato), '', ' type="date"') +
+        (tipo === 'd60' ? campo('dataSolicitacao', 'Data da solicitação de encerramento', isoDe(d.dataSolicitacao), '', ' type="date"') : '') +
+        campo('dataDistrato', 'Data do distrato', isoDe(d.dataDistrato), '', ' type="date"') +
+        (tipo === 'sem' ? '<div class="field" style="grid-column:1/-1"><label for="dg_enderecoUsina">Endereço da usina (como vai no distrato)</label><input id="dg_enderecoUsina" data-k="enderecoUsina" value="' + esc(d.enderecoUsina || '') + '" placeholder="Ex.: FAZENDA SANTA HIPOLITO, S/N, ÁREA RURAL, PATIS/MG – CEP 39378-000"></div>' : '') +
+      '</div></fieldset>' +
+      '<div class="pc-acoes"><button type="button" class="btn" id="dgGerar">' + (s.editando ? 'Gerar de novo (Word e PDF)' : 'Gerar distrato (Word e PDF)') + '</button><button type="button" class="btn ghost" id="dgLimpar">Limpar</button></div><div id="dgMsg"></div>' +
+      '</div><aside class="pc-previa card" style="padding:18px" id="dgPrevia"></aside></div>';
+    previa(tipo);
+    $('#dgPdfBtn').onclick = function () { $('#dgPdf').click(); };
+    $('#dgPdf').onchange = async function () {
+      var f = this.files[0]; this.value = ''; if (!f) return;
+      try {
+        toast('Lendo o contrato…'); var lido = D.lerContrato(await textoDoPdf(f));
+        s.pdf = f; s.lido = {}; var ROT = { nome: 'nome', documento: 'CNPJ/CPF', pessoa: 'tipo de pessoa', rg: 'RG', estadoCivil: 'estado civil', nacionalidade: 'nacionalidade', profissao: 'profissão', genero: 'gênero', cep: 'CEP', rua: 'rua', numero: 'número', bairro: 'bairro', municipio: 'município', uf: 'estado', instalacao: 'instalação', enderecoUsina: 'endereço da usina', dataContrato: 'data do contrato' };
+        Object.keys(lido).forEach(function (k) { if (tipo !== 'sem' && k === 'enderecoUsina') return; d[k] = lido[k]; s.lido[ROT[k] || k] = 1; });
+        if (d.cep && (!d.rua || !d.municipio)) { var c = await viaCep(d.cep); if (c) ['rua', 'bairro', 'municipio', 'uf'].forEach(function (k) { if (!d[k] && c[k]) d[k] = c[k]; }); }
+        montar(tipo);
+      } catch (e) { toast('Não consegui ler o PDF: ' + e.message); }
+    };
+    document.querySelectorAll('[name=dgPessoa]').forEach(function (r) { r.onchange = function () { lerForm(tipo); d.pessoa = r.value; montar(tipo); }; });
+    document.querySelectorAll('#tipo-' + tipo + ' [data-k]').forEach(function (el) { el.oninput = el.onchange = function () { lerForm(tipo); previa(tipo); }; });
+    $('#dg_cep').onblur = async function () { lerForm(tipo); var c = await viaCep(d.cep); if (c) { ['rua', 'bairro', 'municipio', 'uf'].forEach(function (k) { if (c[k]) d[k] = c[k]; }); d.cep = D.fmtCep(d.cep).replace(/^(\d{2})\.(\d{3})/, '$1$2'); montar(tipo); setTimeout(function () { var n = $('#dg_numero'); if (n) n.focus(); }, 0); } };
+    $('#dgLimpar').onclick = function () { estado[tipo] = null; montar(tipo); };
+    if ($('#dgCancelaEd')) $('#dgCancelaEd').onclick = function () { estado[tipo] = null; montar(tipo); };
+    $('#dgGerar').onclick = async function () {
+      lerForm(tipo); var b = this, msg = $('#dgMsg'), f = D.faltando(tipo, d);
+      if (f.length) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Falta preencher:</b> ' + esc(f.join(', ')) + '.'; return; }
+      if (!token()) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.'; return; }
+      b.disabled = true; b.textContent = 'Gerando…';
+      try {
+        var r = await gerarEGuardar(tipo, d, s.pdf, s.editando);
+        baixar(r.bytes, r.item.arquivo);
+        estado[tipo] = null; st(tipo).aba = 'gerados'; montar(tipo);
+        toast('Distrato ' + (r.avisos.length ? 'gerado com avisos: ' + r.avisos.join(' · ') : 'gerado ✓ Word baixado; o PDF fica pronto em cerca de 1 minuto, na lista.'));
+      } catch (e) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Não deu:</b> ' + esc(e.message); b.disabled = false; b.textContent = 'Gerar distrato (Word e PDF)'; }
+    };
+  }
+  function lerForm(tipo) {
+    var d = st(tipo).d;
+    document.querySelectorAll('#tipo-' + tipo + ' [data-k]').forEach(function (el) { var v = el.value; if (el.type === 'date') v = v ? D.dataBR(v) : ''; d[el.dataset.k] = v; });
+    var r = document.querySelector('[name=dgPessoa]:checked'); if (r) d.pessoa = r.value;
+  }
+  function previa(tipo) {
+    var el = $('#dgPrevia'); if (!el) return;
+    var d = Object.assign({}, st(tipo).d), f = D.faltando(tipo, d), m = function (v) { return v ? '<mark>' + esc(v) + '</mark>' : '<span class="pc-falta">…</span>'; };
+    el.innerHTML = '<h3>Como fica no distrato</h3>' +
+      '<p><b>' + (tipo === 'sem' ? 'LOCADOR: ' : '') + '</b>' + m(D.qualificacao(tipo, d)) + '</p>' +
+      (tipo === 'sem'
+        ? '<p>… Contrato de Locação de Unidade de Geração Fotovoltaica e Outras Avenças, firmado em ' + m(D.dataBR(d.dataContrato)) + ', referente a unidade consumidora ' + m(d.instalacao) + ', cujo endereço é ' + m(d.enderecoUsina) + ' …</p>'
+        : '<p>(i) As Partes celebraram, em ' + m(D.dataExtenso(d.dataContrato)) + ', o "Contrato de Locação…", unidade de geração com o número de instalação ' + m(d.instalacao) + ';</p><p>(ii) … solicitação formal de encerramento manifestada em ' + m(D.dataExtenso(d.dataSolicitacao)) + ';</p>') +
+      '<p>Belo Horizonte/MG, ' + m(D.dataExtenso(d.dataDistrato || hojeBR(), tipo === 'sem')) + '</p>' +
+      (f.length ? '<p class="muted">Falta: ' + esc(f.join(', ')) + '</p>' : '<p class="dg-tag ok">Tudo preenchido</p>');
+  }
+
+  /* ---------- Planilha (vários de uma vez) ---------- */
+  function telaPlanilha(tipo, corpo) {
+    var reg = registro.planilhas && registro.planilhas[tipo];
+    corpo.innerHTML = '<div class="card" style="padding:18px">' +
+      '<p class="muted" style="margin-top:0">Uma planilha do Google só para o <b>' + esc(D.TIPOS[tipo].nome.toLowerCase()) + '</b>, com uma linha por usina. Preencha o que faltar e clique em <b>Gerar os distratos da planilha</b>: a plataforma gera todos de uma vez (Word e PDF) e marca cada linha como <b>Gerado</b>.</p>' +
+      '<ol class="dg-passos"><li><b>Situação</b>: “Gerar” para entrar na próxima geração; “Não gerar” para pular.</li><li><b>Tipo de pessoa</b>: Pessoa jurídica ou Pessoa física. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) são obrigatórias e ficam amarelas enquanto estiverem vazias.</li><li>Datas no formato <b>dd/mm/aaaa</b>. Se a <b>Data do distrato</b> ficar vazia, vale a data do dia em que gerar.</li><li>A coluna <b>O que falta</b> é preenchida pela plataforma ao gerar.</li></ol>' +
+      (reg ? '<div class="pc-acoes" style="margin-top:12px"><a class="btn" href="' + esc(reg.link) + '" target="_blank" rel="noopener">Abrir a planilha</a><button class="btn" id="dgGerarTodos">Gerar os distratos da planilha</button>' +
+          '<button class="btn ghost" id="dgCep">Completar endereços pelo CEP</button><label class="btn ghost" style="cursor:pointer">Acrescentar usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>'
+        : '<div class="pc-acoes" style="margin-top:12px"><button class="btn" id="dgCriar">Criar a planilha do Google</button><label class="btn ghost" style="cursor:pointer">Criar já com as usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>') +
+      (googleOk() ? '' : '<p class="note" style="margin-top:10px">Conecte o Google (botão no topo da página) para usar a planilha.</p>') +
+      '<div id="dgPMsg" style="margin-top:12px"></div><div id="dgPLog"></div></div>';
+    var msg = function (h, cls) { var m = $('#dgPMsg'); m.className = 'pc-msg ' + (cls || ''); m.innerHTML = h; };
+    var precisaG = function () { if (googleOk()) return true; if (G() && G().entrarPelaPagina) G().entrarPelaPagina(); return false; };
+    if ($('#dgCriar')) $('#dgCriar').onclick = async function () {
+      if (!precisaG()) return; this.disabled = true;
+      try { var g = await criarPlanilha(tipo, []); await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos de geradores'); montar(tipo); toast('Planilha criada ✓'); }
+      catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); this.disabled = false; }
+    };
+    $('#dgRel').onchange = async function () {
+      var f = this.files[0]; this.value = ''; if (!f || !precisaG()) return;
+      try {
+        var novas = lerRelatorio(new Uint8Array(await f.arrayBuffer()));
+        if (!registro.planilhas || !registro.planilhas[tipo]) {
+          var g = await criarPlanilha(tipo, novas);
+          await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos de geradores');
+          montar(tipo); toast('Planilha criada com ' + novas.length + ' usina(s) ✓'); return;
+        }
+        var pl = await lerPlanilha(tipo), ja = {}; pl.linhas.forEach(function (l) { ja[D.dig(l.instalacao)] = 1; });
+        var add = novas.filter(function (n) { return !ja[n.instalacao]; });
+        if (add.length) await api('POST', '/' + pl.reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: add.map(function (d) { return linhaDe(tipo, d); }) });
+        msg(add.length ? add.length + ' usina(s) acrescentada(s) ✓ (' + (novas.length - add.length) + ' já estavam na planilha).' : 'Todas as usinas do relatório já estavam na planilha.', 'ok');
+      } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
+    };
+    if ($('#dgCep')) $('#dgCep').onclick = async function () {
+      if (!precisaG()) return; var b = this; b.disabled = true;
+      try {
+        var pl = await lerPlanilha(tipo), dados = [], n = 0, cols = colunas(tipo);
+        for (var i = 0; i < pl.linhas.length; i++) {
+          var l = pl.linhas[i]; if (D.dig(l.cep).length !== 8 || (l.rua && l.bairro && l.municipio && l.uf)) continue;
+          var c = await viaCep(l.cep); if (!c) continue; n++;
+          ['rua', 'bairro', 'municipio', 'uf'].forEach(function (k) { if (!l[k] && c[k] && pl.pos[k] >= 0) dados.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[c[k]]] }); });
+        }
+        await escreverCelulas(pl.reg.id, dados); msg(n ? n + ' endereço(s) completado(s) pelo CEP ✓' : 'Nenhuma linha com CEP e endereço incompleto.', 'ok');
+      } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
+      b.disabled = false;
+    };
+    if ($('#dgGerarTodos')) $('#dgGerarTodos').onclick = async function () {
+      if (!precisaG()) return; var b = this; b.disabled = true;
+      try {
+        var pl = await lerPlanilha(tipo), fila = pl.linhas.filter(function (l) { return (/^gerar$/i.test(l.situacao) || (!l.situacao && l.nome)) && l.nome; }), zip = new raiz.JSZip(), feitos = 0, faltas = 0, log = [];
+        if (!fila.length) { msg('Nenhuma linha com Situação “Gerar”.', 'erro'); b.disabled = false; return; }
+        var escrever = function (l, k, v) { if (pl.pos[k] >= 0) dadosP.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[v]] }); }, dadosP = [];
+        for (var i = 0; i < fila.length; i++) {
+          var l = fila[i]; msg('Gerando ' + (i + 1) + ' de ' + fila.length + ': ' + esc(l.nome) + '…');
+          if (!l.pessoa) l.pessoa = D.dig(l.documento).length === 11 ? 'Pessoa física' : 'Pessoa jurídica';
+          if (!l.dataDistrato) l.dataDistrato = hojeBR();
+          var f = D.faltando(tipo, l);
+          if (f.length) { faltas++; escrever(l, 'situacao', 'Falta dado'); escrever(l, 'falta', f.join(', ')); log.push([l.nome, 'Falta: ' + f.join(', '), 'ruim']); continue; }
+          try {
+            var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.planilhaId === (l.id || 'g' + D.dig(l.instalacao)); })[0] || null;
+            var r = await gerarEGuardar(tipo, l, null, antigo, { planilhaId: l.id || 'g' + D.dig(l.instalacao) });
+            zip.file(r.item.arquivo, r.bytes); feitos++;
+            escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo);
+            if (!l.id) escrever(l, 'id', 'g' + D.dig(l.instalacao));
+            log.push([l.nome, 'Gerado' + (r.avisos.length ? ' com aviso: ' + r.avisos.join(' · ') : ''), r.avisos.length ? 'meio' : 'ok']);
+          } catch (e) { escrever(l, 'falta', e.message); log.push([l.nome, 'Erro: ' + e.message, 'ruim']); }
+        }
+        await escreverCelulas(pl.reg.id, dadosP);
+        if (feitos) baixar(await zip.generateAsync({ type: 'uint8array' }), 'Distratos de Geradores - ' + D.TIPOS[tipo].nome + ' - ' + hojeBR().replace(/\//g, '-') + '.zip', 'application/zip');
+        msg('<b>' + feitos + '</b> distrato(s) gerado(s)' + (feitos ? ' (Word baixado num .zip; os PDFs ficam prontos em alguns minutos na aba Distratos gerados)' : '') + (faltas ? ' · <b>' + faltas + '</b> com dado faltando (veja a coluna “O que falta” na planilha)' : '') + '.', feitos ? 'ok' : 'erro');
+        $('#dgPLog').innerHTML = '<div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Gerador</th><th>Resultado</th></tr></thead><tbody>' + log.map(function (x) { return '<tr' + (x[2] === 'ruim' ? ' class="pc-sem"' : '') + '><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        var q = document.querySelector('#tipo-' + tipo + ' .dg-qtd'); if (q) q.textContent = '(' + (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).length + ')';
+      } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
+      b.disabled = false;
+    };
+  }
+
+  /* ---------- Distratos gerados ---------- */
+  var pdfs = {};
+  async function conferirPdfs(tipo) {
+    var lista = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && !pdfs[x.caminho]; });
+    for (var i = 0; i < lista.length; i++) { var c = lista[i].caminho.replace(/\.docx$/, '.pdf'); if (await existe(c)) pdfs[lista[i].caminho] = c; }
+  }
+  function telaGerados(tipo, corpo) {
+    var s = st(tipo), lista = (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).sort(function (a, b) { return String(b.em).localeCompare(String(a.em)); });
+    var q = s.busca.toLowerCase(), vis = lista.filter(function (x) { return !q || (x.dados.nome + ' ' + x.dados.instalacao + ' ' + x.dados.documento).toLowerCase().indexOf(q) >= 0; });
+    corpo.innerHTML = '<div class="card" style="padding:18px"><div class="pc-topo-lista"><input id="dgBusca" placeholder="Buscar por gerador, instalação ou CNPJ/CPF" value="' + esc(s.busca) + '"><button class="btn ghost" id="dgAtualiza">Atualizar</button></div>' +
+      (vis.length ? '<div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Gerador</th><th>Instalação</th><th>Pessoa</th><th>Data do distrato</th><th>Gerado</th><th></th></tr></thead><tbody>' +
+        vis.map(function (x) {
+          var pdf = pdfs[x.caminho];
+          return '<tr><td><b>' + esc(x.dados.nome) + '</b><br><small class="muted">' + esc(x.dados.documento || '') + '</small></td><td>' + esc(x.dados.instalacao) + '</td><td>' + esc(/f[íi]sica/i.test(x.dados.pessoa || '') ? 'Física' : 'Jurídica') + '</td><td>' + esc(x.dados.dataDistrato || '') + '</td>' +
+            '<td><small>' + esc(new Date(x.em).toLocaleDateString('pt-BR')) + ' · ' + esc(x.por || '') + '</small></td><td><div class="pc-acoes-linha">' +
+            '<button class="btn ghost" data-word="' + esc(x.id) + '">Word</button>' + (pdf ? '<button class="btn ghost" data-pdf="' + esc(x.id) + '">PDF</button>' : '<span class="dg-tag espera" title="A automação converte o Word em PDF em cerca de 1 minuto">PDF gerando…</span>') +
+            (x.contrato ? '<button class="btn ghost" data-contrato="' + esc(x.id) + '">Contrato</button>' : '') +
+            '<button class="btn ghost" data-editar="' + esc(x.id) + '">Editar</button><button class="btn ghost" data-excluir="' + esc(x.id) + '">Excluir</button></div></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted">' + (lista.length ? 'Nada com essa busca.' : 'Nenhum distrato gerado ainda.') + '</p>') + '</div>';
+    var achar = function (id) { return lista.filter(function (x) { return x.id === id; })[0]; };
+    $('#dgBusca').oninput = function () { s.busca = this.value; var p = this.selectionStart; telaGerados(tipo, corpo); var n = $('#dgBusca'); n.focus(); n.setSelectionRange(p, p); };
+    $('#dgAtualiza').onclick = async function () { await carregar(); conferirPdfs(tipo).then(function () { if (st(tipo).aba === 'gerados') montar(tipo); }); };
+    corpo.querySelectorAll('[data-word]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.word); try { baixar(await lerBytes(x.caminho), x.arquivo); } catch (e) { toast(e.message); } }; });
+    corpo.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.pdf); try { baixar(await lerBytes(pdfs[x.caminho]), x.arquivo.replace(/\.docx$/, '.pdf'), 'application/pdf'); } catch (e) { toast(e.message); } }; });
+    corpo.querySelectorAll('[data-contrato]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.contrato); try { baixar(await lerBytes(x.contrato), x.contrato.split('/').pop(), 'application/pdf'); } catch (e) { toast(e.message); } }; });
+    corpo.querySelectorAll('[data-editar]').forEach(function (b) { b.onclick = function () { var x = achar(b.dataset.editar); estado[tipo] = { aba: 'novo', d: Object.assign({}, x.dados), pdf: null, lido: null, editando: x, busca: s.busca }; montar(tipo); }; });
+    corpo.querySelectorAll('[data-excluir]').forEach(function (b) {
+      b.onclick = async function () {
+        var x = achar(b.dataset.excluir);
+        if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Clique de novo para excluir'; setTimeout(function () { if (b.isConnected) { b.dataset.c = ''; b.textContent = 'Excluir'; } }, 4000); return; }
+        b.disabled = true; b.textContent = 'Excluindo…';
+        try {
+          await apagar(x.caminho, 'Distrato excluído'); await apagar(x.caminho.replace(/\.docx$/, '.pdf'), 'Distrato excluído'); if (x.contrato) await apagar(x.contrato, 'Distrato excluído');
+          await alterarRegistro(function (r) { r.gerados = (r.gerados || []).filter(function (y) { return y.id !== x.id; }); return r; }, 'Distrato excluído: ' + x.dados.nome);
+          montar(tipo); toast('Distrato de ' + x.dados.nome + ' excluído da plataforma.');
+        } catch (e) { toast('Não deu: ' + e.message); b.disabled = false; b.textContent = 'Excluir'; }
+      };
+    });
+  }
+
+  /* ---------- navegação ---------- */
+  function abrir(t) {
+    var sec = t && $('#tipo-' + t);
+    $('#inicio').hidden = !!sec;
+    document.querySelectorAll('section.tipo').forEach(function (x) { x.hidden = x !== sec; });
+    if (sec) { montar(t); if (st(t).aba === 'gerados') conferirPdfs(t).then(function () { if (!sec.hidden && st(t).aba === 'gerados') montar(t); }); }
+    var h = sec ? '#' + t : ''; if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search);
+  }
+  async function carregar() { if (!token()) return; try { registro = (await lerJson('registro.json', { planilhas: {}, gerados: [] })).valor || { planilhas: {}, gerados: [] }; } catch (e) { toast(e.message); } }
+  $('.tipos').addEventListener('click', function (e) { var b = e.target.closest('[data-tipo]'); if (b) abrir(b.dataset.tipo); });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-voltar]')) abrir(''); });
+  window.addEventListener('hashchange', function () { abrir(location.hash.slice(1)); });
+  if (raiz.PLAT && PLAT.marca) { try { PLAT.marca('distratos-geradores', ['wattwise']); } catch (e) { /* nada */ } }
+  // os PDFs aparecem sozinhos quando a automação termina (confere a cada 30 s na lista)
+  setInterval(function () { var t = location.hash.slice(1); if (D.TIPOS[t] && st(t).aba === 'gerados' && (registro.gerados || []).some(function (x) { return x.tipo === t && !pdfs[x.caminho]; })) conferirPdfs(t).then(function () { if (st(t).aba === 'gerados') montar(t); }); }, 30000);
+  carregar().then(function () { abrir(location.hash.slice(1)); });
+})(this);

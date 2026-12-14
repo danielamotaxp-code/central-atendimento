@@ -1,0 +1,197 @@
+/*
+ * Distratos de Geradores (WattWise) — preenchimento dos dois modelos de distrato (pedido da Daniela, 14/12/2026).
+ *   'sem' → Distrato Usina Sem Pendências (modelo-sem-pendencias.docx)
+ *   'd60' → Minuta de Distrato com 60 dias úteis (modelo-60-dias.docx)
+ * O texto é trocado dentro de cada parágrafo, mesmo quando o trecho está dividido em vários pedaços de formatação
+ * (negrito, amarelo…): cada pedaço mantém a sua formatação e o amarelo sai no fim.
+ * Pessoa jurídica e pessoa física têm qualificações diferentes (CNPJ/sede × CPF, RG, estado civil, profissão, residência).
+ * Também lê o contrato original (texto do PDF) para sugerir os dados.
+ * Funciona no navegador e no Node (sem DOM).
+ */
+(function (raiz) {
+  'use strict';
+  var RE_P = /<w:p[ >][\s\S]*?<\/w:p>/g;
+  function des(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  var UFS = { AC: 'Acre', AL: 'Alagoas', AP: 'Amapá', AM: 'Amazonas', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MT: 'Mato Grosso', MS: 'Mato Grosso do Sul',
+    MG: 'Minas Gerais', PA: 'Pará', PB: 'Paraíba', PR: 'Paraná', PE: 'Pernambuco', PI: 'Piauí', RJ: 'Rio de Janeiro', RN: 'Rio Grande do Norte', RS: 'Rio Grande do Sul', RO: 'Rondônia', RR: 'Roraima',
+    SC: 'Santa Catarina', SP: 'São Paulo', SE: 'Sergipe', TO: 'Tocantins' };
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  /* ---------- utilidades de dados ---------- */
+  function dig(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+  function fmtCnpj(s) { var d = dig(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : String(s || '').trim(); }
+  function fmtCpf(s) { var d = dig(s); return d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : String(s || '').trim(); }
+  function fmtCep(s) { var d = dig(s); return d.length === 8 ? d.slice(0, 2) + '.' + d.slice(2, 5) + '-' + d.slice(5) : String(s || '').trim(); }
+  function cnpjOk(c) { c = dig(c); if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false; var calc = function (n) { var s = 0, p = n - 7; for (var i = 0; i < n; i++) { s += +c[i] * p--; if (p < 2) p = 9; } var r = s % 11; return r < 2 ? 0 : 11 - r; }; return calc(12) === +c[12] && calc(13) === +c[13]; }
+  function cpfOk(c) { c = dig(c); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; for (var t = 9; t < 11; t++) { var s = 0; for (var i = 0; i < t; i++) s += +c[i] * (t + 1 - i); var r = (s * 10) % 11 % 10; if (r !== +c[t]) return false; } return true; }
+  // datas: aceita dd/mm/aaaa, aaaa-mm-dd ou Date; devolve {d,m,a}
+  function partes(v) {
+    if (v instanceof Date && !isNaN(v)) return { d: v.getDate(), m: v.getMonth() + 1, a: v.getFullYear() };
+    var s = String(v == null ? '' : v).trim(), m;
+    if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return { d: +m[3], m: +m[2], a: +m[1] };
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s))) return { d: +m[1], m: +m[2], a: +m[3] };
+    if ((m = /^(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(\d{4})/i.exec(s))) { var k = MESES.indexOf(m[2].toLowerCase()); if (k >= 0) return { d: +m[1], m: k + 1, a: +m[3] }; }
+    return null;
+  }
+  function p2(n) { return ('0' + n).slice(-2); }
+  function dataBR(v) { var p = partes(v); return p ? p2(p.d) + '/' + p2(p.m) + '/' + p.a : ''; }
+  function dataExtenso(v, maiuscula) { var p = partes(v); if (!p) return ''; var mes = MESES[p.m - 1]; if (maiuscula) mes = mes.charAt(0).toUpperCase() + mes.slice(1); return p2(p.d) + ' de ' + mes + ' de ' + p.a; }
+  function ehPF(d) { return /f[íi]sica/i.test(d.pessoa || '') || (!d.pessoa && dig(d.documento).length === 11); }
+  function fem(d) { return /^f/i.test(d.genero || ''); }
+  function endCompleto(d) { // "Rua X, nº 10, sala 2, bairro Y, Cidade/UF, CEP 30.000-000"
+    return [String(d.rua || '').trim(), d.numero ? 'nº ' + String(d.numero).trim() : '', String(d.complemento || '').trim(), d.bairro ? 'bairro ' + String(d.bairro).trim() : '',
+      [String(d.municipio || '').trim(), String(d.uf || '').trim().toUpperCase()].filter(Boolean).join('/'), d.cep ? 'CEP ' + fmtCep(d.cep) : ''].filter(Boolean).join(', ');
+  }
+  function endSede(d) { // "na cidade de X, Estado de Y, na Rua Z, nº 1, bairro B, CEP ..."
+    var uf = String(d.uf || '').trim().toUpperCase();
+    return 'na cidade de ' + String(d.municipio || '').trim() + ', Estado de ' + (UFS[uf] || uf) + ', na ' + [String(d.rua || '').trim(), d.numero ? 'nº ' + String(d.numero).trim() : '', String(d.complemento || '').trim(), d.bairro ? 'bairro ' + String(d.bairro).trim() : '', d.cep ? 'CEP ' + fmtCep(d.cep) : ''].filter(Boolean).join(', ');
+  }
+  function pfQualif(d, endereco) {
+    var f = fem(d), o = f ? 'a' : 'o';
+    return [String(d.nacionalidade || (f ? 'brasileira' : 'brasileiro')).trim(), String(d.estadoCivil || '').trim(), String(d.profissao || '').trim()].filter(Boolean).join(', ') +
+      ', inscrit' + o + ' no CPF sob o nº ' + fmtCpf(d.documento) + ', portador' + (f ? 'a' : '') + ' da cédula de identidade RG nº ' + String(d.rg || '').trim() +
+      ', residente e domiciliad' + o + ' ' + endereco;
+  }
+
+  /* ---------- campos de cada tipo ---------- */
+  var TIPOS = {
+    sem: { nome: 'Distrato sem pendências', arquivo: 'modelo-sem-pendencias.docx', prefixo: 'Distrato Usina Sem Pendências - Watt Wise' },
+    d60: { nome: 'Distrato com 60 dias úteis', arquivo: 'modelo-60-dias.docx', prefixo: 'Distrato 60 dias úteis - Watt Wise' }
+  };
+  // o que falta para gerar (lista de nomes de campos)
+  function faltando(tipo, d) {
+    var f = [], pf = ehPF(d), req = function (k, rot) { if (!String(d[k] == null ? '' : d[k]).trim()) f.push(rot); };
+    req('nome', pf ? 'Nome do gerador' : 'Razão social');
+    if (!dig(d.documento)) f.push(pf ? 'CPF' : 'CNPJ'); else if (pf ? !cpfOk(d.documento) : !cnpjOk(d.documento)) f.push((pf ? 'CPF' : 'CNPJ') + ' válido');
+    if (pf) { req('rg', 'RG'); req('estadoCivil', 'Estado civil'); req('profissao', 'Profissão'); req('genero', 'Gênero'); }
+    req('cep', 'CEP'); req('rua', 'Rua'); req('numero', 'Número'); req('bairro', 'Bairro'); req('municipio', 'Município'); req('uf', 'UF');
+    if (d.cep && dig(d.cep).length !== 8) f.push('CEP com 8 números');
+    req('instalacao', 'Número da instalação');
+    if (!partes(d.dataContrato)) f.push('Data do contrato original');
+    if (tipo === 'd60' && !partes(d.dataSolicitacao)) f.push('Data da solicitação de encerramento');
+    if (tipo === 'sem') req('enderecoUsina', 'Endereço da usina');
+    if (!partes(d.dataDistrato)) f.push('Data do distrato');
+    return f;
+  }
+  // texto da qualificação do gerador, como vai sair no distrato (para a prévia)
+  function qualificacao(tipo, d) {
+    var nome = String(d.nome || '').trim();
+    if (ehPF(d)) return nome + ', ' + pfQualif(d, (tipo === 'sem' ? endSede(d) : 'na ' + endCompleto(d)));
+    return tipo === 'sem' ? nome + ', pessoa jurídica, inscrita no CNPJ ' + fmtCnpj(d.documento) + ', com sede ' + endSede(d) + ', neste ato representada na forma dos seus atos societários'
+      : nome + ', pessoa jurídica de direito privado, inscrita no CNPJ/ME sob o nº ' + fmtCnpj(d.documento) + ', com sede na ' + endCompleto(d) + ', neste ato representada na forma de seus atos societários por seus representantes legais ao final qualificados';
+  }
+
+  /* ---------- troca de texto dentro dos parágrafos (atravessa os pedaços de formatação) ---------- */
+  function trocarNoParagrafo(p, achar, novo) {
+    var ts = [], re = /(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, m, pos = 0;
+    while ((m = re.exec(p))) { var tx = des(m[2]); ts.push({ ini: m.index, fim: m.index + m[0].length, tx: tx, a: pos, b: pos + tx.length }); pos += tx.length; }
+    if (!ts.length) return null;
+    var r = achar(ts.map(function (t) { return t.tx; }).join('')); if (!r) return null;
+    var novos = ts.map(function (t) { return t.tx; }), posto = false;
+    ts.forEach(function (t, i) {
+      if (t.b <= r.ini || t.a >= r.fim) return;
+      var s = Math.max(r.ini, t.a) - t.a, e = Math.min(r.fim, t.b) - t.a;
+      novos[i] = t.tx.slice(0, s) + (posto ? '' : novo) + t.tx.slice(e); posto = true;
+    });
+    if (!posto) return null;
+    var out = '', ult = 0;
+    ts.forEach(function (t, i) { out += p.slice(ult, t.ini) + '<w:t xml:space="preserve">' + esc(novos[i]) + '</w:t>'; ult = t.fim; });
+    return out + p.slice(ult);
+  }
+  // troca no documento: alvo = texto ou RegExp; todos = todas as ocorrências
+  function trocar(xml, alvo, novo, todos) {
+    var feito = 0;
+    var achar = function (txt) {
+      if (alvo instanceof RegExp) { var m = new RegExp(alvo.source, alvo.flags.replace('g', '')).exec(txt); return m ? { ini: m.index, fim: m.index + m[0].length } : null; }
+      var i = txt.indexOf(alvo); return i < 0 ? null : { ini: i, fim: i + alvo.length };
+    };
+    return { xml: xml.replace(RE_P, function (p) {
+      if (feito && !todos) return p;
+      for (var n = 0; n < 50; n++) { var q = trocarNoParagrafo(p, achar, novo); if (q == null) break; p = q; feito++; if (!todos) break; }
+      return p;
+    }), n: feito };
+  }
+  // troca o trecho que vai de 'ini' (incluído ou não) até 'fim' (excluído; null = até o fim do parágrafo), na primeira ocorrência
+  function trocarIntervalo(xml, ini, fim, novo, incluiIni) {
+    return trocar(xml, new RegExp(escRe(ini) + '[\\s\\S]*?' + (fim == null ? '$' : '(?=' + escRe(fim) + ')')), (incluiIni ? '' : ini) + novo, false);
+  }
+  function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  // preenche o document.xml do modelo; devolve { xml, avisos }
+  function preencher(tipo, xml, d) {
+    var avisos = [], pf = ehPF(d), nome = String(d.nome || '').trim(), r, conta = function (rot, res) { if (!res.n) avisos.push('Não achei no modelo: ' + rot); return res.xml; };
+    if (tipo === 'd60') {
+      if (pf) {
+        xml = conta('qualificação da Locadora', trocarIntervalo(xml, ', pessoa jurídica de direito privado', ', doravante denominada', ', ' + pfQualif(d, 'na ' + endCompleto(d)), true));
+        xml = conta('“doravante denominada”', trocar(xml, ', doravante denominada simplesmente "Locadora"', ', doravante denominad' + (fem(d) ? 'a' : 'o') + ' simplesmente "Locadora"', false));
+      } else {
+        xml = conta('[Inserir CNPJ]', trocar(xml, '[Inserir CNPJ]', fmtCnpj(d.documento), false));
+        xml = conta('[ENDEREÇO COMPLETO]', trocar(xml, '[ENDEREÇO COMPLETO]', endCompleto(d), false));
+      }
+      xml = conta('[RAZÃO SOCIAL DA LOCADORA]', trocar(xml, '[RAZÃO SOCIAL DA LOCADORA]', nome, true));
+      xml = conta('data do contrato original', trocar(xml, '[Inserir data de assinatura do contrato original]', dataExtenso(d.dataContrato), false));
+      xml = conta('número da instalação', trocar(xml, '[Inserir número da instalação/UC]', String(d.instalacao).trim(), false));
+      xml = conta('data da solicitação', trocar(xml, '[Inserir data da notificação/solicitação]', dataExtenso(d.dataSolicitacao), false));
+      xml = conta('data do distrato', trocar(xml, 'XX de XXX de 2026', dataExtenso(d.dataDistrato), false));
+    } else {
+      if (pf) xml = conta('qualificação do LOCADOR', trocarIntervalo(xml, ', pessoa jurídica', ', doravante denominado', ', ' + pfQualif(d, endSede(d)), true));
+      else xml = conta('qualificação do LOCADOR', trocarIntervalo(xml, ', pessoa jurídica', ', neste ato representada', ', pessoa jurídica, inscrita no CNPJ ' + fmtCnpj(d.documento) + ', com sede ' + endSede(d), true));
+      xml = conta('nome do LOCADOR', trocar(xml, 'UFV CARDOTEC ENERGIA LIMPA SPE LTDA', nome, true));
+      xml = conta('data do contrato original', trocar(xml, 'XX/XX/XXXX', dataBR(d.dataContrato), false));
+      xml = conta('número da instalação', trocar(xml, '3005985478', String(d.instalacao).trim(), true));
+      xml = conta('endereço da usina', trocarIntervalo(xml, 'cujo endereço é ', ' mediante', String(d.enderecoUsina || '').trim().replace(/,\s*$/, '') + ',', false));
+      xml = conta('data do distrato', trocar(xml, /\d{1,2} de [A-Za-zçÇ]+ de \d{4}$/, dataExtenso(d.dataDistrato, true), false));
+    }
+    xml = xml.replace(/<w:highlight w:val="yellow"\s*\/>/g, '');
+    // sobrou algo do modelo?
+    var texto = (xml.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) || []).map(function (t) { return des(t.replace(/<[^>]+>/g, '')); }).join('');
+    [/\[Inserir/, /\[RAZÃO SOCIAL/, /\[ENDEREÇO COMPLETO/, /XX\/XX\/XXXX/, /XX de XXX/, /SANTA HIPOLITO/, /OLHOS D.AGUA/].forEach(function (re) { if (re.test(texto)) avisos.push('Ficou um trecho do modelo sem trocar: ' + re.source.replace(/\\/g, '')); });
+    if (tipo === 'sem' && !/CARDOTEC/i.test(nome) && /CARDOTEC/.test(texto)) avisos.push('Ficou o nome do exemplo (CARDOTEC) no distrato.');
+    return { xml: xml, avisos: avisos };
+  }
+  function nomeArquivo(tipo, d) {
+    var limpo = function (s) { return String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+    return TIPOS[tipo].prefixo + ' - ' + limpo(d.nome) + ' - ' + dig(d.instalacao) + '.docx';
+  }
+
+  /* ---------- leitura do contrato original (texto do PDF) ---------- */
+  function lerContrato(texto) {
+    var t = String(texto || '').replace(/\s+/g, ' '), d = {}, m;
+    // bloco do gerador: do "LOCADOR(A)" até a cooperativa (LOCATÁRIA / WISECOOP)
+    var ini = t.search(/\bLOCADOR(A)?\b\s*[:\-–]/i); if (ini < 0) ini = t.search(/\bLOCADOR(A)?\b/i);
+    var resto = ini >= 0 ? t.slice(ini) : t, fim = resto.search(/LOCAT[ÁA]RI[AO]\s*[:\-–]|COOPERATIVA DE SERVI[ÇC]OS WISECOOP|WISECOOP/i);
+    var bloco = (fim > 0 ? resto.slice(0, fim) : resto.slice(0, 900)).replace(/^\s*LOCADOR(A)?\s*[:\-–]?\s*/i, '');
+    if ((m = /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[0]); }
+    else if ((m = /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.exec(bloco))) { d.pessoa = 'Pessoa física'; d.documento = fmtCpf(m[0]); }
+    d.nome = (bloco.split(/,| inscrit| pessoa | portador| brasileir/i)[0] || '').replace(/^(o|a)\s+/i, '').trim();
+    if ((m = /(?:\bRG\b|identidade)(?:\s*\(?RG\)?)?\s*(?:n[º°o]\.?)?\s*:?\s*((?:[A-Z]{2}[\s\-]?)?[\dxX][\dxX.\-\/]{4,16})/i.exec(bloco))) d.rg = m[1].trim();
+    if ((m = /\b(solteir[oa]|casad[oa]|divorciad[oa]|vi[úu]v[oa]|separad[oa](?: judicialmente)?|em uni[ãa]o est[áa]vel)\b/i.exec(bloco))) { d.estadoCivil = m[1].toLowerCase(); d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
+    if ((m = /\b(brasileir[oa]|estrangeir[oa])\b/i.exec(bloco))) { d.nacionalidade = m[1].toLowerCase(); if (!d.genero) d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
+    if (d.estadoCivil && (m = new RegExp(escRe(d.estadoCivil) + '\\s*,\\s*([^,]{3,40}),', 'i').exec(bloco)) && !/inscrit|portador|cpf|rg/i.test(m[1])) d.profissao = m[1].trim().toLowerCase();
+    if ((m = /CEP[:\s]*(\d{2}\.?\d{3}-?\d{3})/i.exec(bloco))) d.cep = fmtCep(m[1]);
+    var end = (/(?:com sede|residente e domiciliad[oa]|com endere[çc]o)\s+(?:na|no|à|em)\s+([^]*?)(?:,?\s*CEP|,\s*neste ato|,\s*doravante|$)/i.exec(bloco) || [])[1] || '';
+    if (end) {
+      if ((m = /n[º°o]\.?\s*([\w\/\-]+)/i.exec(end))) d.numero = m[1];
+      if ((m = /bairro\s+([^,]+)/i.exec(end))) d.bairro = m[1].trim();
+      if ((m = /cidade de\s+([^,\/]+)/i.exec(end)) || (m = /munic[íi]pio de\s+([^,\/]+)/i.exec(end))) d.municipio = m[1].trim();
+      if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u = m[1].trim(), k = Object.keys(UFS).filter(function (x) { return x === u.toUpperCase() || UFS[x].toLowerCase() === u.toLowerCase(); })[0]; if (k) d.uf = k; }
+      var rua = end.replace(/^cidade de [^,]+,\s*(Estado d[eo] [^,]+,\s*)?(na|no|à)\s+/i, '').split(/,\s*n[º°o]\.?\s*/i)[0];
+      if (rua && rua.length < 90) d.rua = rua.trim();
+    }
+    // instalação da usina (número de 10 dígitos da Cemig)
+    if ((m = /instala[çc][ãa]o[^\d]{0,60}(\d{9,10})\b/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
+    // endereço da usina
+    if ((m = /(?:localizad[ao]|situad[ao]|instalad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad))/i.exec(t))) d.enderecoUsina = m[1].trim();
+    // data de assinatura: a última data por extenso do contrato (local e data) ou do registro de assinaturas
+    var datas = [], re = /(\d{1,2})\s+de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
+    while ((m = re.exec(t))) datas.push(p2(+m[1]) + '/' + p2(MESES.indexOf(m[2].toLowerCase().replace('marco', 'março')) + 1) + '/' + m[3]);
+    if (datas.length) d.dataContrato = datas[datas.length - 1];
+    else if ((m = /assin\w*[^\d]{0,40}(\d{2}\/\d{2}\/\d{4})/i.exec(t))) d.dataContrato = m[1];
+    Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] == null) delete d[k]; });
+    return d;
+  }
+
+  raiz.DistratoGeradores = { TIPOS: TIPOS, UFS: UFS, MESES: MESES, preencher: preencher, faltando: faltando, qualificacao: qualificacao, nomeArquivo: nomeArquivo, lerContrato: lerContrato,
+    ehPF: ehPF, dig: dig, fmtCnpj: fmtCnpj, fmtCpf: fmtCpf, fmtCep: fmtCep, cnpjOk: cnpjOk, cpfOk: cpfOk, dataBR: dataBR, dataExtenso: dataExtenso, partes: partes, endCompleto: endCompleto };
+})(typeof window !== 'undefined' ? window : globalThis);

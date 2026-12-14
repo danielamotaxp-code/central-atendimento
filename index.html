@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="plataforma"></div>
-  <script src="kit/plataforma.js?v=43"></script>
+  <script src="kit/plataforma.js?v=44"></script>
   <script>
   /* Portal único: um login e um menu com todas as páginas.
      Cada página continua no próprio repositório; aqui só fica o acesso. */
@@ -29,6 +29,7 @@
       rodape: '© 2026 WeGen, SmartBen e WattWise · versão 1.0',
       registroAcessos: 'registros/acessos',
       novidades: [
+        ['14/12/2026', 'Nova página na WattWise: Distratos de Geradores (sem pendências e 60 dias úteis). Pessoa jurídica ou física, contrato anexado, planilha para gerar vários, Word e PDF, editar e excluir.'],
         ['14/12/2026', 'Nova página: CIB dos Geradores, no lado WeGen e SmartBen e no lado WattWise. Envie a planilha dos geradores e a plataforma cria a planilha do Google de cada empresa para preencher o CIB, com o passo a passo para achar o CIB.'],
         ['10/12/2026', 'Nova página no lado WattWise: Verificação Sicoob, com as abas Boletos duplicados e Boletos cancelados (abaixo de R$ 20,00). Uma extensão do Chrome confere cada boleto no Sicoob já logado e o resultado vai para a planilha do Google, com a coluna Regularizado / Não regularizado.'],
         ['07/12/2026', 'Faturas e Contratos também para WeGen e SmartBen (lado WeGen e SmartBen), com a troca WeGen | SmartBen no topo da página. Cada empresa com os próprios dados.'],
@@ -77,6 +78,8 @@
           src: '/central-distratos/app.html', repos: [R + 'central-distratos', R + 'central-distratos-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'contratos', nome: 'Central de Contratos', descricao: 'Contratos: cada tipo na sua página', marcas: ['wegen', 'smartben'],
           google: true, src: '/central-atendimento/contratos/app.html', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
+        { id: 'distratos-geradores', nome: 'Distratos de Geradores', descricao: 'Distratos das usinas: sem pendências e 60 dias úteis', marcas: ['wattwise'],
+          google: true, src: '/central-atendimento/distratos-geradores/app.html', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'cib', nome: 'CIB dos Geradores', descricao: 'CIB de cada gerador para a nota fiscal da usina', marcas: ['wattwise'],
           google: true, src: '/central-atendimento/cib/app.html?lado=ww', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'cib-ws', nome: 'CIB dos Geradores', descricao: 'CIB de cada gerador para a nota fiscal da usina', marcas: ['wegen', 'smartben'],
