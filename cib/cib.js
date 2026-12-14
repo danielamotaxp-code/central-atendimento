@@ -242,6 +242,25 @@
     await api('POST', '/' + id + ':batchUpdate', { requests: pedidosFormato(sid, nlin) });
     return { id: id, sid: sid, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
   }
+  // planilha Excel com as mesmas colunas e o mesmo formato (Arial 12, centralizado, bordas, cabeçalho colorido)
+  function baixarExcel(valores) {
+    var X = raiz.XLSX, ws = X.utils.aoa_to_sheet(valores), ref = X.utils.decode_range(ws['!ref']);
+    var borda = { style: 'thin', color: { rgb: '9AA3B5' } }, bordas = { top: borda, bottom: borda, left: borda, right: borda };
+    var cibIni = C['CIB'], cibFim = C['Observação'], CORES = { 'CIB preenchido': ['E3F4EA', '0F7A3D'], 'Sem CIB – rural': ['FDF0DC', 'A15C00'], 'Sem CIB – urbano': ['FDF0DC', 'A15C00'], 'A solicitar': ['FDE8E6', 'B42318'], 'Solicitado ao gerador': ['FFF4CC', '8A6100'], 'Gerador respondeu': ['E3F4EA', '0F7A3D'] };
+    for (var r = ref.s.r; r <= ref.e.r; r++) for (var c = ref.s.c; c <= ref.e.c; c++) {
+      var a = X.utils.encode_cell({ r: r, c: c }); if (!ws[a]) ws[a] = { t: 's', v: '' };
+      var st = { font: { name: 'Arial', sz: 12 }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: bordas };
+      if (r === 0) { st.font = { name: 'Arial', sz: 12, bold: true, color: { rgb: 'FFFFFF' } }; st.fill = { patternType: 'solid', fgColor: { rgb: c >= cibIni && c <= cibFim ? '2F6F4F' : '1F2A44' } }; }
+      else if (CORES[ws[a].v]) { st.font = { name: 'Arial', sz: 12, bold: true, color: { rgb: CORES[ws[a].v][1] } }; st.fill = { patternType: 'solid', fgColor: { rgb: CORES[ws[a].v][0] } }; }
+      ws[a].s = st;
+    }
+    ws['!cols'] = COLUNAS.map(function (n, i) { return { wch: i < 2 ? 38 : n === 'Endereço completo' || n === 'Observação' ? 44 : n === 'Situação do CIB' || n === 'Contato com o gerador' ? 26 : 20, hidden: n === 'Chave (não alterar)' }; });
+    ws['!rows'] = [{ hpx: 40 }]; ws['!autofilter'] = { ref: ws['!ref'] }; ws['!freeze'] = { xSplit: 1, ySplit: 1 };
+    var wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, ABA);
+    var d = new Date(), nome = 'CIB dos Geradores – ' + EMP[emp].nome + ' – ' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear() + '.xlsx';
+    X.writeFile(wb, nome);
+    return nome;
+  }
   async function lerValores(id) { var j = await api('GET', '/' + id + '/values/' + intervalo('A1:ZZ') + '?valueRenderOption=FORMATTED_VALUE'); return j.values || []; }
   // acrescenta as usinas novas no fim (nada do que já está é apagado) e atualiza o último período
   async function atualizarPlanilha(reg, dados) {
@@ -279,33 +298,16 @@
     if (emp === 'wattwise') return '<ol><li>No sistema da WattWise (<b>wattwise.app.br</b>), menu da esquerda: <b>Gerador → Ordem de pagamento</b>.</li><li>Desça até o fim da lista. Não precisa filtrar nada (todos os status, todos os geradores, datas em branco).</li><li>Clique em <b>Gerar relatório</b>. Baixa o arquivo <b>ordemPagamento_….xlsx</b>.</li><li>Envie aqui o arquivo como ele baixou. Entram as usinas que aparecem nos <b>2 meses mais recentes</b> da ordem de pagamento.</li></ol>';
     return '<ol><li>No <b>Origem</b> da ' + EMP[emp].nome + ', gere o relatório <b>completo de usinas</b> (baixa <b>RelatorioUsinas-completo<i>dd-mm-aaaa</i>.xls</b>).</li><li>Envie aqui o arquivo como ele baixou. Entram as usinas <b>Conectadas</b> e <b>Em processo de desconexão</b>.</li></ol>';
   }
+  // explicação: o documento CIB_geradores.docx da Daniela, igual (mesmo texto e mesmos links), e depois como preencher a planilha
+  var DOC_CIB = "<p><strong><span class=\"cib-mark\">DETALHES IMPORTANTES NA GERAÇÃO DA NOTA FISCAL DOS GERADORES</span></strong></p>\n<p>Na NFS-e Nacional, não basta um único código: o preenchimento exige a combinação de <strong>4 campos técnicos</strong> no XML (além do código CIB do imóvel):</p>\n<p><strong>1. Na nota do Gerador / Dono da Usina (contra a Cooperativa) 80% da nota fiscal será emitida da forma abaixo.</strong></p>\n<p>Quando o proprietário da usina (seja Lucro Presumido, Simples Nacional ou PF contribuinte) faturar os R$ 10.000,00 de aluguel para a cooperativa, ele deve emitir a NFS-e nacional com:</p>\n<ul>\n<li><p><strong>Código de Tributação Nacional (cTribNac):</strong> <strong>99.03.01</strong> (<em>Locação de bens imóveis</em>) ou <strong>99.03.03</strong> (<em>Arrendamento de bens imóveis</em>), conforme o título do contrato. Esse grupo garante que <strong>não incida ISS</strong> (tribISSQN = 4 - Não Incidência).</p></li>\n<li><p><strong>Código NBS (cNBS):</strong> <strong>1.1002.20.00</strong> (<em>Locação de imóveis não residenciais</em> — padrão oficial fixado pelo <a target=\"_blank\" rel=\"noopener\" href=\"https://www.nfse.gov.br/EmissorNacional/Acesso/PrimeiroAcesso\">Portal da NFS-e</a> para o item 99.03 em terrenos, imóveis comerciais ou rurais).</p></li>\n<li><p><strong>CST IBS/CBS:</strong> <strong>200</strong> (<em>Alíquota reduzida</em>).</p></li>\n<li><p><strong>Classificação Tributária (cClassTrib):</strong> <strong>200027</strong> (<em>Operações de locação, cessão onerosa e arrendamento de bens imóveis — redução de 70% na alíquota, art. 261 da LC 214/2025</em>).</p></li>\n<li><p><strong>Cadastro Imobiliário Brasileiro (CIB):</strong> O número único do imóvel (terreno/planta) no CIB precisa constar no grupo específico de imóveis da NFS-e. [<a target=\"_blank\" rel=\"noopener\" href=\"https://www.instagram.com/reel/DfrcIABTu8O/\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/nfse/pt-br/perguntas-frequentes\">2</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://plumascontabil.com.br/2026/11/10/reforma-tributaria-locacao-de-bens-moveis-e-imoveis-exige-adequacao-a-nfs-e-em-dezembro/\">3</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.waxi.com.br/reforma-tributaria/cclasstrib/200027\">4</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://osmgroup.com.br/reforma-tributaria-locacao-de-imoveis-tera-nfs-e-obrigatoria-a-partir-de-janeiro-de-2027/\">5</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/participacao-social/audiencias-e-consultas-publicas/audiencias-e-consultas-publicas-anos-anteriores/arquivos-e-imagens/consulta-publica-rfb-no-01-2018.pdf\">6</a>]</p></li>\n</ul>\n<p><em>(Nota: Se o locador for Pessoa Física não contribuinte, ele não emite NFS-e; nesse caso, a cooperativa registra o contrato e o comprovante de pagamento vinculados ao mesmo <strong>CIB</strong> na escrituração fiscal para comprovar a dedução).</em></p>\n<p><strong><span class=\"cib-mark\">Cadastro do CIB</span></strong></p>\n<p>Você encontra o <strong>código CIB</strong> (formato AAAAAAA-D, com 7 caracteres alfanuméricos + dígito verificador) gratuitamente pela internet no <a target=\"_blank\" rel=\"noopener\" href=\"https://www.sinter.fazenda.gov.br/ecib\">Visualizador do Sinter</a>, gerido pela Receita Federal. [<a target=\"_blank\" rel=\"noopener\" href=\"https://apartamentolivre.com.br/cadastro-imobiliario-brasileiro-cib\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/programas-e-atividades/sinter/cib\">2</a>]</p>\n<p>O caminho para localizar o número varia conforme o terreno da usina ser <strong>rural</strong> ou <strong>urbano</strong>: [<a target=\"_blank\" rel=\"noopener\" href=\"https://contabilizaprime.com.br/como-consultar-o-cib-do-seu-imovel/\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/programas-e-atividades/sinter/cib\">2</a>]</p>\n<p><strong>1. Consulta unificada no Portal Sinter (Rurais e Urbanos)</strong></p>\n<ol type=\"1\">\n<li><p>Acesse o serviço oficial <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/pt-br/servicos/consultar-imoveis-no-sinter\">Consultar imóveis no Sinter</a> e entre com uma conta <a target=\"_blank\" rel=\"noopener\" href=\"http://gov.br/\">Gov.br</a> <strong>(nível Prata ou Ouro)</strong>.</p></li>\n<li><p>Clique no ícone da <strong>lupa</strong> (no canto inferior direito do mapa) ou navegue pelo mapa usando a ferramenta de informação (<strong>\"i\"</strong>).</p></li>\n<li><p>Faça a busca utilizando o <strong>Código do INCRA</strong> (para usinas em área rural), a <strong>Inscrição Imobiliária Municipal/IPTU</strong> (para área urbana), o endereço ou as <strong>coordenadas geográficas</strong> da usina.</p></li>\n<li><p>Ao clicar sobre o lote/propriedade, o sistema exibirá a ficha do imóvel com o <strong>número do CIB</strong> e permitirá emitir o extrato <strong>e-CIB</strong>. [<a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/pt-br/servicos/consultar-imoveis-no-sinter\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.youtube.com/watch?v=4OSYmKurVeo&amp;t=31\">2</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://contabilizaprime.com.br/como-consultar-o-cib-do-seu-imovel/\">3</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://www.serasa.com.br/blog/cib-imovel/\">4</a>]</p></li>\n</ol>\n<p><strong>2. Caminhos alternativos para Usinas em Área Rural (Mais rápido)</strong></p>\n<p>Como grande parte das usinas solares fica em zona rural, o CIB rural é o mesmo código que substituiu o antigo <strong>NIRF</strong> na Receita Federal: [<a target=\"_blank\" rel=\"noopener\" href=\"https://calculadorarural.com.br/blog/cib-imovel-rural-consultar-nirf\">1</a>]</p>\n<ul>\n<li><p><strong>Nos documentos do proprietário:</strong> Peça ao locador da usina o recibo da última declaração de <strong>ITR (DITR)</strong> ou o <strong>CCIR</strong>. O código de 8 posições que aparece no campo \"CIB/NIRF\" já é o número oficial.</p></li>\n<li><p><strong>Via CNIR:</strong> O proprietário também pode consultar diretamente no portal do <a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/pt-br/servicos/consultar-cadastro-nacional-de-imovel-rural\">Cadastro Nacional de Imóveis Rurais (CNIR)</a>, acessando o menu <em>Meus Imóveis</em> ou <em>Consultar CAFIR</em>. [<a target=\"_blank\" rel=\"noopener\" href=\"https://www.gov.br/pt-br/servicos/consultar-cadastro-nacional-de-imovel-rural\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://ppn.sc.gov.br/dataset/35d8d871-a57b-4e14-b944-ef5d72465247/resource/de87563f-1665-42c1-a871-6abde643616f/download/tutorial_de_consulta_da_propriedade_do_cib_-_assinado.pdf\">2</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://apartamentolivre.com.br/cadastro-imobiliario-brasileiro-cib\">3</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://calculadorarural.com.br/blog/cib-imovel-rural-consultar-nirf\">4</a>]</p></li>\n</ul>\n<p><strong>O que fazer se o imóvel ainda não tiver CIB gerado?</strong></p>\n<ul>\n<li><p><strong>Se o imóvel for Rural:</strong> O proprietário deve acessar o <a target=\"_blank\" rel=\"noopener\" href=\"https://cnir.serpro.gov.br/\">portal do CNIR</a> (cnir.serpro.gov.br) e fazer a vinculação entre o cadastro do INCRA (SNCR) e a Receita Federal (CAFIR) — o sistema gera o CIB gratuitamente na hora. [<a target=\"_blank\" rel=\"noopener\" href=\"https://contabilizaprime.com.br/como-consultar-o-cib-do-seu-imovel/\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://calculadorarural.com.br/blog/cib-imovel-rural-consultar-nirf\">2</a>]</p></li>\n<li><p><strong>Se o imóvel for Urbano:</strong> O CIB é gerado automaticamente a partir dos dados enviados pela Prefeitura ao Sinter (cujo prazo final de integração para todos os municípios brasileiros encerra-se agora em <strong>31 de dezembro de 2026</strong>). Se não aparecer no mapa do Sinter, o proprietário deve verificar se o cadastro do IPTU está regularizado na Prefeitura local. [<a target=\"_blank\" rel=\"noopener\" href=\"https://lokatell.com.br/blog/lokatell-explica/cib/\">1</a>, <a target=\"_blank\" rel=\"noopener\" href=\"https://contabilizaprime.com.br/como-consultar-o-cib-do-seu-imovel/\">2</a>]</p></li>\n</ul>\n<p><em>(Dica prática: peça para o locador da usina enviar o extrato <strong>e-CIB</strong> ou o comprovante do <strong>CAFIR</strong> no ato da assinatura ou aditivo do contrato de locação, garantindo que o código digitado na NFS-e da cooperativa seja exatamente o mesmo do proprietário).</em></p>\n";
   function tutorial() {
-    return '<details class="cib-det card" style="padding:16px 18px"' + (registro[emp] ? '' : ' open') + '><summary>Como achar o CIB de cada gerador (passo a passo)</summary><div class="cib-tut">' +
-      '<p class="vs-dica" style="margin-top:8px">O CIB é o número único do imóvel (terreno da usina) no Cadastro Imobiliário Brasileiro, da Receita Federal. Formato: <b>7 letras ou números + dígito</b> (AAAAAAA-D). <b>Cada gerador tem o seu CIB</b>, e ele precisa ir na nota fiscal do aluguel da usina.</p>' +
-      '<h3>1. Buscar no Sinter (rural e urbano)</h3><ol>' +
-        '<li>Abra o <b>Sinter</b> (botão abaixo) e entre com uma conta <b>gov.br Prata ou Ouro</b>.</li>' +
-        '<li>Clique na <b>lupa</b> (canto de baixo, à direita do mapa) ou use a ferramenta de informação <b>“i”</b> no mapa.</li>' +
-        '<li>Busque pelo <b>código do INCRA</b> (usina em área rural), pela <b>inscrição do IPTU</b> (área urbana), pelo <b>endereço</b> ou pelas <b>coordenadas</b> da usina. O endereço completo da planilha ajuda aqui.</li>' +
-        '<li>Clique no lote/propriedade: a ficha do imóvel mostra o <b>número do CIB</b> e permite emitir o <b>extrato e-CIB</b>.</li>' +
-        '<li>Copie o CIB na coluna <b>CIB</b> e mude a <b>Situação do CIB</b> para <b>CIB preenchido</b>.</li></ol>' +
-      '<h3>2. Atalho para usina em área rural</h3><ul>' +
-        '<li>O CIB rural é o mesmo código que substituiu o antigo <b>NIRF</b>. Ele aparece no campo <b>“CIB/NIRF”</b> do recibo da última declaração do <b>ITR</b> ou no <b>CCIR</b> do proprietário (código de 8 posições).</li>' +
-        '<li>O próprio gerador também pode consultar no <b>CNIR</b> (menu <b>Meus Imóveis</b> ou <b>Consultar CAFIR</b>).</li></ul>' +
-      '<h3>3. Quando o imóvel ainda não tem CIB</h3><ul>' +
-        '<li><b>Rural</b> → Situação <b>Sem CIB – rural</b>. O gerador entra no <b>CNIR</b> (cnir.serpro.gov.br) e faz a vinculação do cadastro do <b>INCRA (SNCR)</b> com a <b>Receita (CAFIR)</b>; o CIB é gerado na hora, de graça.</li>' +
-        '<li><b>Urbano</b> → Situação <b>Sem CIB – urbano</b>. O CIB vem dos dados que a <b>prefeitura</b> manda ao Sinter (prazo final: <b>31/12/2026</b>). Se não aparecer no mapa, o gerador confere se o cadastro do <b>IPTU</b> está regularizado na prefeitura.</li>' +
-        '<li>Nos dois casos, marque em <b>Contato com o gerador</b>: <b>A solicitar</b> → <b>Solicitado ao gerador</b> (com a <b>Data do contato</b>) → <b>Gerador respondeu</b>. Peça o <b>extrato e-CIB</b> ou o comprovante do <b>CAFIR</b>.</li></ul>' +
-      '<h3>As colunas da planilha</h3><div class="cib-sit">' +
-        '<b>Situação do CIB</b><span><b>A buscar</b> (ninguém procurou ainda) · <b>CIB preenchido</b> · <b>Sem CIB – rural</b> · <b>Sem CIB – urbano</b></span>' +
-        '<b>Contato com o gerador</b><span>Só para quem está <b>Sem CIB</b>: <b>A solicitar</b> · <b>Solicitado ao gerador</b> · <b>Gerador respondeu</b>. Para <b>A buscar</b> e <b>CIB preenchido</b> fica <b>Não é necessário</b>.</span>' +
-        '<b>Cores de aviso</b><span>Vermelho no CIB = fora do formato AAAAAAA-D. Rosa no CIB = o mesmo CIB em geradores diferentes. Vermelho no contato = está Sem CIB e ninguém marcou o contato. Amarelo na situação = tem CIB, mas a situação ainda está A buscar.</span></div>' +
-      '<div class="cib-quadro"><b>Na nota fiscal do gerador (NFS-e Nacional, aluguel da usina para a cooperativa)</b><ul>' +
-        '<li>Código de Tributação Nacional (cTribNac): <b>99.03.01</b> (locação de bens imóveis) ou <b>99.03.03</b> (arrendamento), conforme o título do contrato — sem ISS (tribISSQN = 4).</li>' +
-        '<li>Código NBS (cNBS): <b>1.1002.20.00</b>.</li><li>CST IBS/CBS: <b>200</b>.</li><li>Classificação tributária (cClassTrib): <b>200027</b>.</li>' +
-        '<li><b>CIB</b> do imóvel no grupo de imóveis da NFS-e.</li>' +
-        '<li>Locador pessoa física não contribuinte não emite NFS-e: a cooperativa registra o contrato e o comprovante de pagamento vinculados ao mesmo CIB.</li></ul></div>' +
-      '<div class="vs-linha" style="margin-top:12px"><a class="btn" href="https://www.gov.br/receitafederal/pt-br/assuntos/cadastros/sinter" target="_blank" rel="noopener">Abrir o Sinter</a><a class="btn ghost" href="https://cnir.serpro.gov.br" target="_blank" rel="noopener">Abrir o CNIR</a></div>' +
-      '</div></details>';
+    return '<details class="cib-det card" style="padding:16px 18px"' + (registro[emp] ? '' : ' open') + '><summary>Como achar o CIB de cada gerador (passo a passo)</summary><div class="cib-tut cib-doc">' + DOC_CIB + '</div>' +
+      '<div class="cib-tut"><h3>Como preencher a planilha</h3><div class="cib-sit">' +
+        '<b>CIB</b><span>O código achado (formato AAAAAAA-D). Depois de colar, mude a <b>Situação do CIB</b> para <b>CIB preenchido</b>.</span>' +
+        '<b>Situação do CIB</b><span><b>A buscar</b> (ninguém procurou ainda) · <b>CIB preenchido</b> · <b>Sem CIB – rural</b> (o gerador precisa vincular INCRA e CAFIR no CNIR) · <b>Sem CIB – urbano</b> (prefeitura / IPTU).</span>' +
+        '<b>Contato com o gerador</b><span>Só para quem está <b>Sem CIB</b>: <b>A solicitar</b> → <b>Solicitado ao gerador</b> (com a <b>Data do contato</b>) → <b>Gerador respondeu</b>. Para <b>A buscar</b> e <b>CIB preenchido</b> fica <b>Não é necessário</b>.</span>' +
+        '<b>Cores de aviso</b><span>Vermelho no CIB = fora do formato AAAAAAA-D. Rosa no CIB = o mesmo CIB em geradores diferentes. Vermelho no contato = está Sem CIB e ninguém marcou o contato. Amarelo na situação = tem CIB, mas a situação ainda está A buscar.</span></div></div>' +
+      '</details>';
   }
   function desenhar() {
     document.documentElement.setAttribute('data-emp', emp);
@@ -313,10 +315,10 @@
     var reg = registro[emp], E = EMP[emp];
     painel.innerHTML =
       '<section class="card vs-passo"><span class="vs-num">1</span><div><h2>Planilha dos geradores da ' + esc(E.nome) + '</h2>' +
-        '<p class="vs-dica">A mesma de Faturas e Contratos: a <b>' + esc(E.entrada) + '</b>. ' + (reg ? 'Enviar de novo só acrescenta as usinas novas; o que já foi preenchido não muda.' : 'Ela vira a planilha do Google “CIB dos Geradores – ' + esc(E.nome) + '”.') + '</p>' +
+        '<p class="vs-dica">A mesma de Faturas e Contratos: a <b>' + esc(E.entrada) + '</b>. ' + (reg ? 'Enviar de novo só acrescenta as usinas novas; o que já foi preenchido não muda.' : 'Ela vira a planilha do Google “CIB dos Geradores – ' + esc(E.nome) + '” e também baixa em Excel.') + '</p>' +
         '<details class="cib-det"><summary>Onde pegar essa planilha?</summary><div class="vs-dica">' + ondePegar() + '</div></details>' +
         '<div class="vs-linha" style="margin-top:10px"><input type="file" id="cArq" accept=".xlsx,.xls,.csv"></div><div id="cLido"></div></div></section>' +
-      '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilha do Google</h2><div id="cPlan"></div></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilha (Google e Excel)</h2><div id="cPlan"></div></div></section>' +
       tutorial();
     $('#cArq').onchange = function () { var f = this.files[0]; this.value = ''; if (f) lerArquivo(f); };
     desenharLido(); desenharPlanilha();
@@ -334,7 +336,7 @@
     el.innerHTML = '<p class="note" style="margin-top:10px">Lido: <b>' + esc(lido.arquivo) + '</b> — <b>' + lido.usinas.length + '</b> usina(s) de <b>' + Object.keys(gers).length + '</b> gerador(es)' +
       (lido.tipo === 'ordem' ? ' (meses mais recentes da ordem de pagamento)' : lido.tipo === 'usinas' ? ' (Conectadas e Em processo de desconexão)' : '') + '.' +
       (lido.temEndereco ? '' : ' Essa planilha não tem endereço: as colunas de endereço vêm em branco para vocês completarem.') + '</p>' +
-      '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="cGerar"' + (ocupado ? ' disabled' : '') + '>' + (reg ? 'Acrescentar as usinas novas na planilha do Google' : 'Criar a planilha do Google') + '</button>' +
+      '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="cGerar"' + (ocupado ? ' disabled' : '') + '>' + (reg ? 'Acrescentar as usinas novas (Google e Excel)' : 'Criar a planilha (Google e Excel)') + '</button>' +
       (googleOk() ? '' : '<span class="vs-dica">Precisa do Google conectado (botão no topo da página).</span>') + '<span class="vs-dica" id="cMsg"></span></div>';
     $('#cGerar').onclick = gerar;
   }
@@ -352,8 +354,9 @@
         await salvarRegistro(function (r) { r[emp] = Object.assign({}, r[emp] || reg, { atualizadoEm: new Date().toISOString(), atualizadoPor: quem(), arquivo: lido.arquivo, usinas: a.total }); return r; }, 'CIB dos Geradores: planilha da ' + EMP[emp].nome + ' atualizada');
         txt = a.novas ? a.novas + ' usina(s) nova(s) acrescentada(s) ✓' : 'Nenhuma usina nova: a planilha já tinha todas ✓';
       }
+      try { baixarExcel(await lerValores(registro[emp].id)); txt += ' · Excel baixado'; } catch (e) { txt += ' · não consegui baixar o Excel: ' + e.message; }
       lido = null; toast(txt); desenhar(); carregarResumo();
-    } catch (e) { msg.textContent = 'Não deu: ' + e.message; b.disabled = false; b.textContent = registro[emp] ? 'Acrescentar as usinas novas na planilha do Google' : 'Criar a planilha do Google'; }
+    } catch (e) { msg.textContent = 'Não deu: ' + e.message; b.disabled = false; b.textContent = registro[emp] ? 'Acrescentar as usinas novas (Google e Excel)' : 'Criar a planilha (Google e Excel)'; }
     ocupado = false;
   }
   function desenharPlanilha() {
@@ -362,7 +365,7 @@
     if (!reg) { el.innerHTML = '<p class="vs-dica">Ainda não há planilha da ' + esc(EMP[emp].nome) + '. Envie a planilha dos geradores no passo 1.</p>'; return; }
     var r = res, sit = function (n) { return r && r.sit[n] || 0; };
     el.innerHTML = '<p class="vs-dica" style="margin-top:0"><b>CIB dos Geradores – ' + esc(EMP[emp].nome) + '</b> · criada por ' + esc(reg.criadoPor || '') + (reg.atualizadoEm ? ' · última atualização por ' + esc(reg.atualizadoPor || '') : '') + '</p>' +
-      '<div class="vs-linha"><a class="btn" href="' + esc(reg.link) + '" target="_blank" rel="noopener">Abrir a planilha</a><button class="btn ghost" id="cContatos">Acertar a coluna Contato</button><button class="btn ghost peq" id="cRecarrega">Atualizar a contagem</button><span class="vs-dica" id="cMsg2"></span></div>' +
+      '<div class="vs-linha"><a class="btn" href="' + esc(reg.link) + '" target="_blank" rel="noopener">Abrir a planilha do Google</a><button class="btn ghost" id="cExcel">Baixar em Excel</button><button class="btn ghost" id="cContatos">Acertar a coluna Contato</button><button class="btn ghost peq" id="cRecarrega">Atualizar a contagem</button><span class="vs-dica" id="cMsg2"></span></div>' +
       (!googleOk() ? '<p class="note" style="margin-top:10px">Conecte o Google (botão no topo da página) para ver a contagem.</p>' : !r ? '<p class="vs-dica">Lendo a planilha…</p>' :
         '<div class="vs-resumo" style="margin-top:12px">' +
           '<div class="vs-cont"><b>' + r.total + '</b><small>Usinas na planilha</small></div>' +
@@ -375,6 +378,12 @@
         '</div>' +
         ((r.invalidos || r.repetidos || r.semEndereco) ? '<p class="vs-dica" style="margin-top:10px">⚠ ' + [r.invalidos ? r.invalidos + ' CIB fora do formato' : '', r.repetidos ? r.repetidos + ' CIB repetido em geradores diferentes' : '', r.semEndereco ? r.semEndereco + ' usina(s) sem endereço' : ''].filter(Boolean).join(' · ') + ' (marcados em cor na planilha).</p>' : ''));
     $('#cRecarrega').onclick = carregarResumo;
+    $('#cExcel').onclick = async function () {
+      var b = this; b.disabled = true;
+      try { var n = baixarExcel(await lerValores(reg.id)); $('#cMsg2').textContent = 'Baixado: ' + n + ' (pasta Downloads) ✓'; }
+      catch (e) { $('#cMsg2').textContent = 'Não deu: ' + e.message; }
+      b.disabled = false;
+    };
     $('#cContatos').onclick = async function () {
       var b = this; b.disabled = true;
       try { var n = await acertarContatos(reg); $('#cMsg2').textContent = n ? n + ' linha(s) acertada(s) ✓' : 'Já estava tudo certo ✓'; carregarResumo(); }
@@ -395,6 +404,7 @@
     b.onclick = function () { if (ocupado) return; emp = b.dataset.emp; lido = null; res = null; history.replaceState(null, '', '#' + emp); desenhar(); carregarResumo(); };
   });
   if (raiz.PLAT && PLAT.marca) { try { PLAT.marca(LADO === 'ww' ? 'cib' : 'cib-ws', DO_LADO); } catch (e) { /* nada */ } }
+  if (/[?&]teste=1/.test(location.search)) raiz.__cibExcel = baixarExcel;
   desenhar();
   if (!token()) { $('#cPlan').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'; return; }
   lerRegistro().then(function (a) { registro = a.valor || {}; desenhar(); carregarResumo(); })

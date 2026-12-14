@@ -22,6 +22,12 @@ html[data-emp="wattwise"] { --accent: #d23c80; --accent-soft: #fbe4ef; }
 .cib-sit b { white-space: nowrap; }
 details.cib-det { margin-top: 10px; }
 details.cib-det summary { cursor: pointer; font-weight: 600; }
+.cib-doc { margin-top: 10px; font-size: 15px; line-height: 1.55; }
+.cib-doc p { margin: 10px 0; }
+.cib-doc ul, .cib-doc ol { margin: 6px 0; padding-left: 24px; }
+.cib-doc li p { margin: 4px 0; }
+.cib-doc a { color: var(--accent); }
+.cib-mark { background: #fff59d; color: #111; padding: 0 3px; }
 </style>
 </head>
 <body>
@@ -29,7 +35,7 @@ details.cib-det summary { cursor: pointer; font-weight: 600; }
   <header class="top">
     <div>
       <h1>CIB dos Geradores</h1>
-      <p class="sub">O CIB (Cadastro Imobiliário Brasileiro) de cada gerador, para a nota fiscal do aluguel da usina. Uma planilha do Google para cada empresa.</p>
+      <p class="sub">O CIB (Cadastro Imobiliário Brasileiro) de cada gerador, para a nota fiscal do aluguel da usina. Uma planilha para cada empresa, no Google e em Excel.</p>
     </div>
   </header>
   <nav class="vs-abas" role="tablist" aria-label="Empresa">
@@ -41,6 +47,6 @@ details.cib-det summary { cursor: pointer; font-weight: 600; }
 </div>
 <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
 <script src="../sicoob/vendor/xlsx.bundle.js"></script>
-<script src="cib.js?v=2"></script>
+<script src="cib.js?v=3"></script>
 </body>
 </html>
