@@ -270,7 +270,8 @@
       '<div><h2 class="tit-tipo">' + esc(T.nome) + '</h2><p class="muted pc-lead">' + (tipo === 'sem'
         ? 'Encerra o contrato de locação da usina na assinatura, com quitação total, e o gerador pede a troca de titularidade na Cemig na hora.'
         : 'Para quando o gerador pediu o encerramento: 60 dias úteis de transição; depois o gerador tem 5 dias úteis para pedir a troca de titularidade.') +
-      ' O distrato sai em <b>Word</b> e em <b>PDF</b> e fica registrado na planilha de distratos gerados.</p></div>' +
+      ' O distrato sai em <b>Word</b> e em <b>PDF</b> e fica registrado na planilha de distratos gerados.</p>' +
+      (registro.planilhas && registro.planilhas[tipo] ? '<p style="margin:6px 0 0"><a class="btn ghost" target="_blank" rel="noopener" href="' + esc(registro.planilhas[tipo].link) + '">📊 Planilha de distratos gerados</a></p>' : '') + '</div>' +
       '<div class="pc-abas" role="tablist">' + [['novo', s.editando ? 'Editar distrato' : 'Novo distrato'], ['planilha', 'Planilha (vários de uma vez)'], ['gerados', 'Distratos gerados <span class="dg-qtd"></span>']].map(function (a) {
         return '<button type="button" role="tab" data-aba="' + a[0] + '" aria-selected="' + (s.aba === a[0]) + '">' + a[1] + '</button>'; }).join('') + '</div><div class="dg-corpo"></div>';
     sec.querySelectorAll('[data-aba]').forEach(function (b) { b.onclick = function () { s.aba = b.dataset.aba; montar(tipo); }; });
