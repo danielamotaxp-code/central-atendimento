@@ -72,100 +72,98 @@
     return r.json();
   }
   var ABA = 'Distratos';
-  // colunas da planilha de cada tipo (chave do dado → título)
-  function colunas(tipo) {
-    return [['situacao', 'Situação'], ['pessoa', 'Tipo de pessoa'], ['nome', 'Gerador (nome ou razão social)'], ['documento', 'CNPJ / CPF'],
+  // campos do distrato (chave → título), na ordem das colunas
+  function camposDados(tipo) {
+    return [['pessoa', 'Tipo de pessoa'], ['nome', 'Gerador (nome ou razão social)'], ['documento', 'CNPJ / CPF'],
       ['rg', 'RG (pessoa física)'], ['nacionalidade', 'Nacionalidade (pessoa física)'], ['estadoCivil', 'Estado civil (pessoa física)'], ['profissao', 'Profissão (pessoa física)'], ['genero', 'Gênero (pessoa física)'],
       ['cep', 'CEP'], ['rua', 'Rua'], ['numero', 'Número'], ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['municipio', 'Município'], ['uf', 'UF'],
       ['instalacao', 'Número da instalação'], ['dataContrato', 'Data do contrato original'],
       tipo === 'sem' ? ['enderecoUsina', 'Endereço da usina'] : ['dataSolicitacao', 'Data da solicitação de encerramento'],
-      ['dataDistrato', 'Data do distrato'], ['falta', 'O que falta'], ['geradoEm', 'Gerado em'], ['arquivo', 'Arquivo'], ['obs', 'Observação'], ['id', 'Id (não alterar)']];
+      ['dataDistrato', 'Data do distrato']];
   }
+  // planilha para completar (vários de uma vez): uma por planilha enviada
+  function colunas(tipo) { return [['situacao', 'Situação']].concat(camposDados(tipo)).concat([['falta', 'O que falta'], ['geradoEm', 'Gerado em'], ['arquivo', 'Arquivo'], ['obs', 'Observação'], ['id', 'Id (não alterar)']]); }
+  // planilha de distratos gerados (registro, como a dos Contratos): uma por tipo
+  function colunasReg(tipo) { return [['dataGeracao', 'Data de geração'], ['por', 'Gerado por']].concat(camposDados(tipo)).concat([['arquivo', 'Arquivo'], ['origem', 'Origem'], ['id', 'Id (não alterar)']]); }
   var SITUACOES = ['Gerar', 'Gerado', 'Falta dado', 'Não gerar'];
   function L(i) { var s = ''; i++; while (i > 0) { var r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; }
   function cor(h) { return { red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255, blue: parseInt(h.slice(4, 6), 16) / 255 }; }
-  function pedidosFormato(tipo, sid, nlin) {
-    var cols = colunas(tipo), nc = cols.length, ix = function (k) { return cols.findIndex(function (c) { return c[0] === k; }); };
-    var tudo = { sheetId: sid, startRowIndex: 0, endRowIndex: nlin, startColumnIndex: 0, endColumnIndex: nc };
-    var col = function (k) { var i = ix(k); return { sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: i, endColumnIndex: i + 1 }; };
-    var lista = function (k, vals) { return { setDataValidation: { range: col(k), rule: { condition: { type: 'ONE_OF_LIST', values: vals.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } }; };
-    var regra = function (k, texto, fundo, letra) { return { addConditionalFormatRule: { index: 0, rule: { ranges: [col(k)], booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: texto }] }, format: { backgroundColor: cor(fundo), textFormat: { foregroundColor: cor(letra), bold: true } } } } } }; };
-    var borda = { style: 'SOLID', color: cor('9aa3b5') }, pf = ix('rg'), pfFim = ix('genero');
-    var S = L(ix('pessoa'));
+  function pedidosBase(cols, sid, nlin) {
+    var nc = cols.length, ix = function (k) { return cols.findIndex(function (c) { return c[0] === k; }); };
+    var tudo = { sheetId: sid, startRowIndex: 0, endRowIndex: nlin, startColumnIndex: 0, endColumnIndex: nc }, borda = { style: 'SOLID', color: cor('9aa3b5') };
+    var larg = function (k, px) { var i = ix(k); return i < 0 ? null : { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } }; };
+    var pf = ix('rg'), pfFim = ix('genero');
     return [
+      { repeatCell: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: nlin, startColumnIndex: 0, endColumnIndex: nc }, cell: { userEnteredFormat: { numberFormat: { type: 'TEXT' } } }, fields: 'userEnteredFormat.numberFormat' } },
       { repeatCell: { range: tudo, cell: { userEnteredFormat: { textFormat: { fontFamily: 'Arial', fontSize: 12 }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.fontSize,userEnteredFormat.horizontalAlignment,userEnteredFormat.verticalAlignment,userEnteredFormat.wrapStrategy' } },
       { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nc }, cell: { userEnteredFormat: { backgroundColor: cor('1f2a44'), textFormat: { fontFamily: 'Arial', fontSize: 12, bold: true, foregroundColor: cor('ffffff') } } }, fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat' } },
       { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: pf, endColumnIndex: pfFim + 1 }, cell: { userEnteredFormat: { backgroundColor: cor('6b3fa0') } }, fields: 'userEnteredFormat.backgroundColor' } },
       { updateBorders: { range: tudo, top: borda, bottom: borda, left: borda, right: borda, innerHorizontal: borda, innerVertical: borda } },
-      lista('situacao', SITUACOES), lista('pessoa', ['Pessoa jurídica', 'Pessoa física']), lista('genero', ['Masculino', 'Feminino']),
-      lista('estadoCivil', ['solteiro', 'solteira', 'casado', 'casada', 'divorciado', 'divorciada', 'viúvo', 'viúva', 'em união estável']),
-      lista('uf', Object.keys(D.UFS)),
-      regra('situacao', 'Gerado', 'e3f4ea', '0f7a3d'), regra('situacao', 'Falta dado', 'fde8e6', 'b42318'), regra('situacao', 'Gerar', 'fff4cc', '8a6100'), regra('situacao', 'Não gerar', 'eceef4', '5d6580'),
-      // pessoa física: campos de PF vazios ficam amarelos
-      { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: pf, endColumnIndex: pfFim + 1 }], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=AND($' + S + '2="Pessoa física";LEN(TRIM(' + L(pf) + '2))=0)' }] }, format: { backgroundColor: cor('fff4cc') } } } } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: 0, endIndex: nc }, properties: { pixelSize: 160 }, fields: 'pixelSize' } },
-      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('nome'), endIndex: ix('nome') + 1 }, properties: { pixelSize: 320 }, fields: 'pixelSize' } },
-      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('rua'), endIndex: ix('rua') + 1 }, properties: { pixelSize: 260 }, fields: 'pixelSize' } },
-      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('falta'), endIndex: ix('falta') + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
-      { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('arquivo'), endIndex: ix('obs') + 1 }, properties: { pixelSize: 300 }, fields: 'pixelSize' } },
+      larg('nome', 320), larg('rua', 260), larg('falta', 300), larg('arquivo', 300), larg('obs', 300), larg('enderecoUsina', 340),
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('id'), endIndex: ix('id') + 1 }, properties: { hiddenByUser: true }, fields: 'hiddenByUser' } },
       { updateDimensionProperties: { range: { sheetId: sid, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 52 }, fields: 'pixelSize' } },
       { setBasicFilter: { filter: { range: tudo } } }
-    ].concat(tipo === 'sem' ? [{ updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: ix('enderecoUsina'), endIndex: ix('enderecoUsina') + 1 }, properties: { pixelSize: 340 }, fields: 'pixelSize' } }] : []);
+    ].filter(Boolean);
   }
-  function linhaDe(tipo, d) { return colunas(tipo).map(function (c) { return d[c[0]] == null ? '' : String(d[c[0]]); }); }
-  async function lerPlanilha(tipo) {
-    var reg = registro.planilhas && registro.planilhas[tipo]; if (!reg) return null;
-    var j = await api('GET', '/' + reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1:ZZ") + '?valueRenderOption=FORMATTED_VALUE');
-    var v = j.values || [], cab = (v[0] || []).map(String), cols = colunas(tipo);
-    var pos = {}; cols.forEach(function (c) { var i = cab.indexOf(c[1]); pos[c[0]] = i; });
-    return { reg: reg, cab: cab, pos: pos, linhas: v.slice(1).map(function (l, i) { var d = { _linha: i + 2 }; cols.forEach(function (c) { d[c[0]] = pos[c[0]] >= 0 ? String(l[pos[c[0]]] == null ? '' : l[pos[c[0]]]).trim() : ''; }); return d; }) };
+  function pedidosFormato(tipo, sid, nlin) {
+    var cols = colunas(tipo), ix = function (k) { return cols.findIndex(function (c) { return c[0] === k; }); };
+    var col = function (k) { var i = ix(k); return { sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: i, endColumnIndex: i + 1 }; };
+    var lista = function (k, vals) { return { setDataValidation: { range: col(k), rule: { condition: { type: 'ONE_OF_LIST', values: vals.map(function (v) { return { userEnteredValue: v }; }) }, showCustomUi: true, strict: false } } }; };
+    var regra = function (k, texto, fundo, letra) { return { addConditionalFormatRule: { index: 0, rule: { ranges: [col(k)], booleanRule: { condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: texto }] }, format: { backgroundColor: cor(fundo), textFormat: { foregroundColor: cor(letra), bold: true } } } } } }; };
+    var pf = ix('rg'), pfFim = ix('genero'), S = L(ix('pessoa'));
+    return pedidosBase(cols, sid, nlin).concat([
+      lista('situacao', SITUACOES), lista('pessoa', ['Pessoa jurídica', 'Pessoa física']), lista('genero', ['Masculino', 'Feminino']),
+      lista('estadoCivil', ['solteiro', 'solteira', 'casado', 'casada', 'divorciado', 'divorciada', 'viúvo', 'viúva', 'em união estável']), lista('uf', Object.keys(D.UFS)),
+      regra('situacao', 'Gerado', 'e3f4ea', '0f7a3d'), regra('situacao', 'Falta dado', 'fde8e6', 'b42318'), regra('situacao', 'Gerar', 'fff4cc', '8a6100'), regra('situacao', 'Não gerar', 'eceef4', '5d6580'),
+      { addConditionalFormatRule: { index: 0, rule: { ranges: [{ sheetId: sid, startRowIndex: 1, endRowIndex: Math.max(nlin, 2), startColumnIndex: pf, endColumnIndex: pfFim + 1 }], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=AND($' + S + '2="Pessoa física";LEN(TRIM(' + L(pf) + '2))=0)' }] }, format: { backgroundColor: cor('fff4cc') } } } } }
+    ]);
+  }
+  function linhaCom(cols, d) { return cols.map(function (c) { return d[c[0]] == null ? '' : String(d[c[0]]); }); }
+  function linhaDe(tipo, d) { return linhaCom(colunas(tipo), d); }
+  async function lerAba(id, cols) {
+    var j = await api('GET', '/' + id + '/values/' + encodeURIComponent("'" + ABA + "'!A1:ZZ") + '?valueRenderOption=FORMATTED_VALUE');
+    var v = j.values || [], cab = (v[0] || []).map(String), pos = {};
+    cols.forEach(function (c) { pos[c[0]] = cab.indexOf(c[1]); });
+    return { id: id, pos: pos, linhas: v.slice(1).map(function (l, i) { var d = { _linha: i + 2 }; cols.forEach(function (c) { d[c[0]] = pos[c[0]] >= 0 ? String(l[pos[c[0]]] == null ? '' : l[pos[c[0]]]).trim() : ''; }); return d; }) };
   }
   async function escreverCelulas(id, dados) { if (dados.length) await api('POST', '/' + id + '/values:batchUpdate', { valueInputOption: 'RAW', data: dados }); }
-  async function criarPlanilha(tipo, linhas) {
-    var cols = colunas(tipo), nlin = Math.max(linhas.length + 1, 30);
-    var p = await api('POST', '', { properties: { title: 'Distratos de Geradores – ' + D.TIPOS[tipo].nome.replace(/^Distrato /, '') + ' (WattWise)', locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
+  function nomeTipo(tipo) { return D.TIPOS[tipo].nome.replace(/^Distrato (com )?/, ''); }
+  async function criarAba(titulo, cols, linhas, pedidos) {
+    var nlin = Math.max(linhas.length + 1, 100);
+    var p = await api('POST', '', { properties: { title: titulo, locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
       sheets: [{ properties: { title: ABA, gridProperties: { rowCount: nlin, columnCount: cols.length, frozenRowCount: 1, frozenColumnCount: 3 } } }] });
     var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId;
-    await api('PUT', '/' + id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + '?valueInputOption=RAW', { values: [cols.map(function (c) { return c[1]; })].concat(linhas.map(function (d) { return linhaDe(tipo, d); })) });
-    await api('POST', '/' + id + ':batchUpdate', { requests: pedidosFormato(tipo, sid, nlin) });
+    await api('POST', '/' + id + ':batchUpdate', { requests: pedidos(sid, nlin) });
+    await api('PUT', '/' + id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + '?valueInputOption=RAW', { values: [cols.map(function (c) { return c[1]; })].concat(linhas.map(function (d) { return linhaCom(cols, d); })) });
     return { id: id, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
   }
 
-  /* ---------- planilha de registro: cada distrato gerado vira (ou atualiza) uma linha; excluir tira a linha ---------- */
-  async function garantirPlanilha(tipo) {
+  /* ---------- planilha de distratos gerados (registro): todo distrato gerado vira uma linha; editar atualiza; excluir tira ---------- */
+  async function garantirRegistro(tipo) {
     if (registro.planilhas && registro.planilhas[tipo]) return registro.planilhas[tipo];
-    var g = await criarPlanilha(tipo, []);
-    await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; if (!r.planilhas[tipo]) r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos de geradores');
+    var cols = colunasReg(tipo), g = await criarAba('Distratos de Geradores – ' + nomeTipo(tipo) + ' – gerados (WattWise)', cols, [], function (sid, n) { return pedidosBase(cols, sid, n); });
+    await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; if (!r.planilhas[tipo]) r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos gerados');
     return registro.planilhas[tipo];
-  }
-  function chaveLinha(it) { return it.planilhaId || it.id; }
-  function acharLinha(pl, it) {
-    var k = chaveLinha(it), inst = D.dig(it.dados.instalacao);
-    return pl.linhas.filter(function (l) { return l.id === k || l.id === it.id; })[0] ||
-      pl.linhas.filter(function (l) { return inst && D.dig(l.instalacao) === inst && !/^gerado$/i.test(l.situacao); })[0] || null;
   }
   async function registrarNaPlanilha(tipo, it) {
     if (!googleOk()) return false;
     try {
-      await garantirPlanilha(tipo);
-      var pl = await lerPlanilha(tipo), l = acharLinha(pl, it);
-      var d = Object.assign({}, it.dados, { situacao: 'Gerado', falta: '', geradoEm: new Date(it.em).toLocaleDateString('pt-BR') + ' (' + (it.por || '') + ')', arquivo: it.arquivo, obs: l ? l.obs : '', id: l && l.id ? l.id : chaveLinha(it) });
-      var vals = linhaDe(tipo, d), cols = colunas(tipo);
-      if (l) {
-        var dados = cols.map(function (c, i) { return pl.pos[c[0]] >= 0 ? { range: "'" + ABA + "'!" + L(pl.pos[c[0]]) + l._linha, values: [[vals[i]]] } : null; }).filter(Boolean);
-        await escreverCelulas(pl.reg.id, dados);
-      } else await api('POST', '/' + pl.reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: [vals] });
-      if (!it.naPlanilha || it.planilhaId !== d.id) await alterarRegistro(function (r) { (r.gerados || []).forEach(function (x) { if (x.id === it.id) { x.naPlanilha = true; x.planilhaId = d.id; } }); return r; }, 'Registro: na planilha');
-      it.naPlanilha = true; it.planilhaId = d.id; return true;
+      var reg = await garantirRegistro(tipo), cols = colunasReg(tipo), pl = await lerAba(reg.id, cols);
+      var l = pl.linhas.filter(function (x) { return x.id === it.id; })[0];
+      var vals = linhaCom(cols, Object.assign({}, it.dados, { dataGeracao: new Date(it.em).toLocaleDateString('pt-BR'), por: it.por || '', arquivo: it.arquivo, origem: it.loteId ? 'Planilha (vários de uma vez)' : 'Plataforma', id: it.id }));
+      if (l) await escreverCelulas(reg.id, cols.map(function (c, i) { return pl.pos[c[0]] >= 0 ? { range: "'" + ABA + "'!" + L(pl.pos[c[0]]) + l._linha, values: [[vals[i]]] } : null; }).filter(Boolean));
+      else await api('POST', '/' + reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: [vals] });
+      if (!it.naPlanilha) await alterarRegistro(function (r) { (r.gerados || []).forEach(function (x) { if (x.id === it.id) x.naPlanilha = true; }); return r; }, 'Registro: na planilha');
+      it.naPlanilha = true; return true;
     } catch (e) { toast('Planilha: ' + e.message); return false; }
   }
   async function tirarDaPlanilha(tipo, it) {
     if (!googleOk() || !(registro.planilhas && registro.planilhas[tipo])) return false;
-    var pl = await lerPlanilha(tipo), k = chaveLinha(it), l = pl.linhas.filter(function (x) { return x.id === k || x.id === it.id; })[0];
+    var reg = registro.planilhas[tipo], pl = await lerAba(reg.id, colunasReg(tipo)), l = pl.linhas.filter(function (x) { return x.id === it.id; })[0];
     if (!l) return true;
-    var meta = await api('GET', '/' + pl.reg.id + '?fields=sheets.properties'), sh = meta.sheets.filter(function (x) { return x.properties.title === ABA; })[0] || meta.sheets[0];
-    await api('POST', '/' + pl.reg.id + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sh.properties.sheetId, dimension: 'ROWS', startIndex: l._linha - 1, endIndex: l._linha } } }] });
+    var meta = await api('GET', '/' + reg.id + '?fields=sheets.properties'), sh = meta.sheets.filter(function (x) { return x.properties.title === ABA; })[0] || meta.sheets[0];
+    await api('POST', '/' + reg.id + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sh.properties.sheetId, dimension: 'ROWS', startIndex: l._linha - 1, endIndex: l._linha } } }] });
     return true;
   }
   async function atualizarPlanilha(tipo, manual) {
@@ -177,29 +175,36 @@
   function baixarExcelGerados(tipo) {
     var lista = (registro.gerados || []).filter(function (x) { return x.tipo === tipo; });
     if (!lista.length) { toast('Nenhum distrato gerado ainda.'); return; }
-    var cols = colunas(tipo).filter(function (c) { return ['situacao', 'falta', 'geradoEm', 'arquivo', 'obs', 'id'].indexOf(c[0]) < 0; });
-    var cab = ['Data de geração', 'Gerado por'].concat(cols.map(function (c) { return c[1]; })).concat(['Arquivo']);
-    var linhas = lista.slice().sort(function (a, b) { return String(b.em).localeCompare(String(a.em)); }).map(function (x) { return [new Date(x.em).toLocaleDateString('pt-BR'), x.por || ''].concat(cols.map(function (c) { return x.dados[c[0]] || ''; })).concat([x.arquivo]); });
+    var cols = colunasReg(tipo).filter(function (c) { return c[0] !== 'id'; }), cab = cols.map(function (c) { return c[1]; });
+    var linhas = lista.slice().sort(function (a, b) { return String(b.em).localeCompare(String(a.em)); }).map(function (x) { return linhaCom(cols, Object.assign({}, x.dados, { dataGeracao: new Date(x.em).toLocaleDateString('pt-BR'), por: x.por || '', arquivo: x.arquivo, origem: x.loteId ? 'Planilha (vários de uma vez)' : 'Plataforma' })); });
     var X = raiz.XLSX, ws = X.utils.aoa_to_sheet([cab].concat(linhas)), borda = { style: 'thin', color: { rgb: '9AA3B5' } }, b4 = { top: borda, bottom: borda, left: borda, right: borda };
     Object.keys(ws).forEach(function (k) { if (k[0] === '!') return; var r = X.utils.decode_cell(k).r; ws[k].t = 's'; ws[k].s = { font: { name: 'Arial', sz: 12, bold: !r, color: { rgb: r ? '000000' : 'FFFFFF' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: b4, fill: r ? undefined : { patternType: 'solid', fgColor: { rgb: '1F2A44' } } }; });
-    ws['!cols'] = cab.map(function (c) { return { wch: /Gerador|Rua|Endereço|Arquivo/.test(c) ? 40 : 20 }; }); ws['!autofilter'] = { ref: 'A1:' + L(cab.length - 1) + (linhas.length + 1) }; ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+    ws['!cols'] = cab.map(function (c) { return { wch: /Gerador|Rua|Endereço|Arquivo/.test(c) ? 40 : 20 }; }); ws['!autofilter'] = { ref: 'A1:' + L(cab.length - 1) + (linhas.length + 1) };
     var wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Distratos');
-    baixar(X.write(wb, { type: 'array', bookType: 'xlsx' }), 'Distratos de Geradores - ' + D.TIPOS[tipo].nome + ' - ' + hojeBR().replace(/\//g, '-') + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    baixar(X.write(wb, { type: 'array', bookType: 'xlsx' }), 'Distratos de Geradores - ' + D.TIPOS[tipo].nome + ' - gerados - ' + hojeBR().replace(/\//g, '-') + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
 
-  /* ---------- relatório de usinas (GetUsinaReport) → linhas da planilha ---------- */
-  function lerRelatorio(bytes) {
+  /* ---------- planilha enviada (relatório de usinas ou qualquer lista) → linhas para completar ---------- */
+  var APELIDOS = { nome: /^gerador|^nome|razao social|^locador/, documento: /^cnpj|^cpf|documento/, instalacao: /instala/, dataContrato: /data de assinatura|data do contrato/, obs: /^observa/, pessoa: /tipo de pessoa/, cep: /^cep$/, rua: /^rua|logradouro|^endereco$/, numero: /^numero$|^n[ºo°]$/, bairro: /^bairro/, municipio: /^municipio|^cidade/, uf: /^uf$|^estado$/, enderecoUsina: /endereco da usina/, dataSolicitacao: /solicita/, rg: /^rg/, estadoCivil: /estado civil/, profissao: /profiss/, nacionalidade: /nacionalidade/, genero: /^genero|^sexo/, complemento: /complemento/ };
+  function lerListaEnviada(tipo, bytes) {
     var wb = raiz.XLSX.read(bytes, { type: 'array', cellDates: true }), m = raiz.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
     var N = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); };
-    var cab = (m[0] || []).map(N), ix = function (re) { return cab.findIndex(function (c) { return re.test(c); }); };
-    var iI = ix(/^numero instala/), iG = ix(/^gerador$/), iD = ix(/^cnpj\/cpf$|^cnpj|^cpf/), iA = ix(/^data de assinatura/), iO = ix(/^observa/), iR = ix(/^responsavel/);
-    if (iI < 0 || iG < 0) throw new Error('Não achei as colunas "Número instalação" e "Gerador". Use o relatório de usinas do sistema da WattWise.');
-    var iU = ix(/unidade consumidora/), iId = ix(/^id$/);
-    return m.slice(1).filter(function (l) { return String(l[iG] || '').trim(); }).map(function (l) {
-      var doc = String(l[iD] || '').trim(), pf = D.dig(doc).length === 11, a = l[iA];
-      return { situacao: 'Gerar', pessoa: pf ? 'Pessoa física' : 'Pessoa jurídica', nome: String(l[iG] || '').trim(), documento: pf ? D.fmtCpf(doc) : D.fmtCnpj(doc),
-        instalacao: D.dig(l[iI]), dataContrato: Object.prototype.toString.call(a) === '[object Date]' ? D.dataBR(new Date(a.getTime())) : D.dataBR(String(a || '').slice(0, 10)), obs: [D.dig(l[iI]).length < 9 ? 'Sem número de instalação no relatório' + (iU >= 0 && l[iU] ? ' (UC ' + l[iU] + ')' : '') : '', String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
-        id: D.dig(l[iI]).length >= 9 ? 'g' + D.dig(l[iI]) : 'r' + (iId >= 0 ? l[iId] : D.dig(doc)) };
+    var cab = (m[0] || []).map(N), pos = {};
+    Object.keys(APELIDOS).forEach(function (k) { var i = cab.findIndex(function (c) { return APELIDOS[k].test(c) && !(k === 'nome' && /responsavel/.test(c)); }); if (i >= 0) pos[k] = i; });
+    var iR = cab.findIndex(function (c) { return /^responsavel/.test(c); }), iU = cab.findIndex(function (c) { return /unidade consumidora/.test(c); }), iId = cab.findIndex(function (c) { return c === 'id'; });
+    if (pos.nome == null) throw new Error('Não achei a coluna do gerador (ex.: "Gerador" ou "Nome"). Confira o cabeçalho da planilha.');
+    var txt = function (v) { return Object.prototype.toString.call(v) === '[object Date]' ? D.dataBR(new Date(v.getTime())) : String(v == null ? '' : v).trim(); };
+    return m.slice(1).filter(function (l) { return txt(l[pos.nome]); }).map(function (l, n) {
+      var d = {}; Object.keys(pos).forEach(function (k) { d[k] = txt(l[pos[k]]); });
+      var doc = D.dig(d.documento), inst = D.dig(d.instalacao);
+      d.pessoa = /f[íi]sica/i.test(d.pessoa) || doc.length === 11 ? 'Pessoa física' : 'Pessoa jurídica';
+      if (doc.length === 11) d.documento = D.fmtCpf(doc); else if (doc.length === 14) d.documento = D.fmtCnpj(doc);
+      d.instalacao = inst.length >= 9 ? inst : '';
+      ['dataContrato', 'dataSolicitacao'].forEach(function (k) { if (d[k]) d[k] = D.dataBR(d[k].slice(0, 10)) || d[k]; });
+      d.obs = [inst.length < 9 ? 'Sem número de instalação na planilha' + (iU >= 0 && l[iU] ? ' (UC ' + l[iU] + ')' : '') : '', d.obs || '', iR >= 0 && l[iR] ? 'Responsável: ' + txt(l[iR]) : ''].filter(Boolean).join(' · ');
+      d.id = inst.length >= 9 ? 'g' + inst : 'r' + (iId >= 0 && l[iId] ? l[iId] : (doc || n + 2));
+      var f = D.faltando(tipo, Object.assign({ dataDistrato: hojeBR() }, d)); d.falta = f.join(', '); d.situacao = f.length ? 'Falta dado' : 'Gerar';
+      return d;
     });
   }
 
@@ -239,7 +244,7 @@
     } else if (antigo && antigo.caminho === caminho) await apagar(caminho.replace(/\.docx$/, '.pdf'), 'PDF refeito'); // o PDF é refeito pela automação
     var item = { id: antigo ? antigo.id : 'd' + Date.now().toString(36), tipo: tipo, dados: limparDados(d), arquivo: nome, caminho: caminho, contrato: contrato,
       em: new Date().toISOString(), por: quem(), criadoEm: antigo ? antigo.criadoEm || antigo.em : new Date().toISOString(), criadoPor: antigo ? antigo.criadoPor || antigo.por : quem() };
-    if (antigo && antigo.planilhaId) item.planilhaId = antigo.planilhaId; if (extra) Object.assign(item, extra);
+    ['planilhaId', 'loteId'].forEach(function (k) { if (antigo && antigo[k]) item[k] = antigo[k]; }); if (extra) Object.assign(item, extra);
     await alterarRegistro(function (r) { r.gerados = (r.gerados || []).filter(function (x) { return x.id !== item.id; }).concat([item]); return r; }, (antigo ? 'Distrato editado: ' : 'Distrato gerado: ') + d.nome);
     return { item: item, bytes: w.bytes, avisos: w.avisos };
   }
@@ -262,7 +267,7 @@
       '<div><h2 class="tit-tipo">' + esc(T.nome) + '</h2><p class="muted pc-lead">' + (tipo === 'sem'
         ? 'Encerra o contrato de locação da usina na assinatura, com quitação total, e o gerador pede a troca de titularidade na Cemig na hora.'
         : 'Para quando o gerador pediu o encerramento: 60 dias úteis de transição; depois o gerador tem 5 dias úteis para pedir a troca de titularidade.') +
-      ' O distrato sai em <b>Word</b> e em <b>PDF</b>.</p></div>' +
+      ' O distrato sai em <b>Word</b> e em <b>PDF</b> e fica registrado na planilha de distratos gerados.</p></div>' +
       '<div class="pc-abas" role="tablist">' + [['novo', s.editando ? 'Editar distrato' : 'Novo distrato'], ['planilha', 'Planilha (vários de uma vez)'], ['gerados', 'Distratos gerados <span class="dg-qtd"></span>']].map(function (a) {
         return '<button type="button" role="tab" data-aba="' + a[0] + '" aria-selected="' + (s.aba === a[0]) + '">' + a[1] + '</button>'; }).join('') + '</div><div class="dg-corpo"></div>';
     sec.querySelectorAll('[data-aba]').forEach(function (b) { b.onclick = function () { s.aba = b.dataset.aba; montar(tipo); }; });
@@ -351,82 +356,84 @@
       (f.length ? '<p class="muted">Falta: ' + esc(f.join(', ')) + '</p>' : '<p class="dg-tag ok">Tudo preenchido</p>');
   }
 
-  /* ---------- Planilha (vários de uma vez) ---------- */
+  /* ---------- Planilha (vários de uma vez): envia a lista → a plataforma cria uma planilha nova para completar → gera ---------- */
+  function lotes(tipo) { return ((registro.lotes || {})[tipo] || []).slice().sort(function (a, b) { return String(b.criadoEm).localeCompare(String(a.criadoEm)); }); }
   function telaPlanilha(tipo, corpo) {
-    var reg = registro.planilhas && registro.planilhas[tipo];
+    var ls = lotes(tipo);
     corpo.innerHTML = '<div class="card" style="padding:18px">' +
-      '<p class="muted" style="margin-top:0">Uma planilha do Google só para o <b>' + esc(D.TIPOS[tipo].nome.toLowerCase()) + '</b>, como a dos Contratos: <b>todo distrato gerado fica registrado nela</b> com todos os dados (gerado aqui na plataforma ou pela planilha). Editar um distrato atualiza a linha; excluir tira a linha. As usinas que ainda não têm distrato também ficam nela, para completar os dados e gerar várias de uma vez em <b>Gerar os distratos da planilha</b>.</p>' +
-      '<ol class="dg-passos"><li><b>Situação</b>: “Gerar” ou “Falta dado” entram na próxima geração (as que ainda tiverem dado faltando continuam como “Falta dado”); “Não gerar” pula a linha.</li><li><b>Tipo de pessoa</b>: Pessoa jurídica ou Pessoa física. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) são obrigatórias e ficam amarelas enquanto estiverem vazias.</li><li>Datas no formato <b>dd/mm/aaaa</b>. Se a <b>Data do distrato</b> ficar vazia, vale a data do dia em que gerar.</li><li>A coluna <b>O que falta</b> é preenchida pela plataforma ao gerar.</li></ol>' +
-      (reg ? '<div class="pc-acoes" style="margin-top:12px"><a class="btn" href="' + esc(reg.link) + '" target="_blank" rel="noopener">Abrir a planilha</a><button class="btn" id="dgGerarTodos">Gerar os distratos da planilha</button>' +
-          '<button class="btn ghost" id="dgCep">Completar endereços pelo CEP</button><label class="btn ghost" style="cursor:pointer">Acrescentar usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>'
-        : '<div class="pc-acoes" style="margin-top:12px"><button class="btn" id="dgCriar">Criar a planilha do Google</button><label class="btn ghost" style="cursor:pointer">Criar já com as usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>') +
-      (googleOk() ? '' : '<p class="note" style="margin-top:10px">Conecte o Google (botão no topo da página) para usar a planilha.</p>') +
-      '<div id="dgPMsg" style="margin-top:12px"></div><div id="dgPLog"></div></div>';
+      '<p class="muted" style="margin-top:0">Para gerar vários <b>' + esc(D.TIPOS[tipo].nome.toLowerCase()) + '</b> de uma vez:</p>' +
+      '<ol class="dg-passos"><li>Envie a planilha com todos os geradores que vamos distratar (pode ser o relatório de usinas do sistema).</li>' +
+      '<li>A plataforma cria uma <b>planilha Google nova</b> com esses geradores, já com o que deu para aproveitar, e mostra na coluna <b>O que falta</b> o que precisa completar. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) ficam amarelas enquanto estiverem vazias.</li>' +
+      '<li>Complete os dados (datas em dd/mm/aaaa; se a Data do distrato ficar vazia, vale o dia em que gerar) e clique em <b>Gerar os distratos</b> da planilha. Cada linha gerada fica “Gerado”; as que ainda tiverem dado faltando ficam “Falta dado”. “Não gerar” pula a linha.</li>' +
+      '<li>Todo distrato gerado entra em <b>Distratos gerados</b> e na planilha de distratos gerados.</li></ol>' +
+      '<div class="pc-acoes" style="margin-top:12px"><label class="btn" style="cursor:pointer">Enviar planilha (.xlsx, .xls ou .csv)<input type="file" id="dgRel" accept=".xlsx,.xls,.csv" hidden></label></div>' +
+      (googleOk() ? '' : '<p class="note" style="margin-top:10px">Conecte o Google (botão no topo da página) para usar as planilhas.</p>') +
+      '<div id="dgPMsg" style="margin-top:12px"></div>' +
+      (ls.length ? '<h3 style="margin:18px 0 8px">Planilhas para completar</h3><div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Planilha</th><th>Geradores</th><th>Criada</th><th></th></tr></thead><tbody>' +
+        ls.map(function (x) { return '<tr><td><b>' + esc(x.nome || 'Planilha') + '</b></td><td>' + esc(x.qtd || '') + '</td><td><small>' + esc(new Date(x.criadoEm).toLocaleDateString('pt-BR')) + ' · ' + esc(x.criadoPor || '') + '</small></td><td><div class="pc-acoes-linha">' +
+          '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(x.link) + '">Abrir</a><button class="btn ghost" data-cep="' + esc(x.id) + '">Completar endereços pelo CEP</button><button class="btn" data-gerar="' + esc(x.id) + '">Gerar os distratos</button></div></td></tr>'; }).join('') +
+        '</tbody></table></div>' : '') +
+      '<div id="dgPLog"></div></div>';
     var msg = function (h, cls) { var m = $('#dgPMsg'); m.className = 'pc-msg ' + (cls || ''); m.innerHTML = h; };
     var precisaG = function () { if (googleOk()) return true; if (G() && G().entrarPelaPagina) G().entrarPelaPagina(); return false; };
-    if ($('#dgCriar')) $('#dgCriar').onclick = async function () {
-      if (!precisaG()) return; this.disabled = true;
-      try { var g = await criarPlanilha(tipo, []); await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos de geradores'); montar(tipo); toast('Planilha criada ✓'); }
-      catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); this.disabled = false; }
-    };
+    var achar = function (id) { return ls.filter(function (x) { return x.id === id; })[0]; };
     $('#dgRel').onchange = async function () {
       var f = this.files[0]; this.value = ''; if (!f || !precisaG()) return;
       try {
-        var novas = lerRelatorio(new Uint8Array(await f.arrayBuffer()));
-        if (!registro.planilhas || !registro.planilhas[tipo]) {
-          var g = await criarPlanilha(tipo, novas);
-          await alterarRegistro(function (r) { r.planilhas = r.planilhas || {}; r.planilhas[tipo] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem() }; return r; }, 'Planilha de distratos de geradores');
-          montar(tipo); toast('Planilha criada com ' + novas.length + ' usina(s) ✓'); return;
-        }
-        var pl = await lerPlanilha(tipo), ja = {}; pl.linhas.forEach(function (l) { ja[D.dig(l.instalacao)] = 1; });
-        pl.linhas.forEach(function (l) { if (l.id) ja[l.id] = 1; });
-        var add = novas.filter(function (n) { return !(n.instalacao ? ja[n.instalacao] : ja[n.id]); });
-        if (add.length) await api('POST', '/' + pl.reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: add.map(function (d) { return linhaDe(tipo, d); }) });
-        msg(add.length ? add.length + ' usina(s) acrescentada(s) ✓ (' + (novas.length - add.length) + ' já estavam na planilha).' : 'Todas as usinas do relatório já estavam na planilha.', 'ok');
+        msg('Lendo a planilha e criando a planilha para completar…');
+        var linhas = lerListaEnviada(tipo, new Uint8Array(await f.arrayBuffer()));
+        if (!linhas.length) { msg('Não achei nenhum gerador na planilha enviada.', 'erro'); return; }
+        var nome = 'Distratos de Geradores – ' + nomeTipo(tipo) + ' – para completar – ' + hojeBR();
+        var g = await criarAba(nome, colunas(tipo), linhas, function (sid, n) { return pedidosFormato(tipo, sid, n); });
+        await alterarRegistro(function (r) { r.lotes = r.lotes || {}; r.lotes[tipo] = (r.lotes[tipo] || []).concat([{ id: g.id, link: g.link, nome: nome, origem: f.name, qtd: linhas.length, criadoEm: new Date().toISOString(), criadoPor: quem() }]); return r; }, 'Planilha para completar: ' + f.name);
+        montar(tipo); window.open(g.link, '_blank', 'noopener');
+        var falta = linhas.filter(function (l) { return l.situacao === 'Falta dado'; }).length;
+        toast('Planilha criada com ' + linhas.length + ' gerador(es)' + (falta ? '; ' + falta + ' com dado para completar' : '') + ' ✓');
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
     };
-    if ($('#dgCep')) $('#dgCep').onclick = async function () {
-      if (!precisaG()) return; var b = this; b.disabled = true;
+    corpo.querySelectorAll('[data-cep]').forEach(function (b) { b.onclick = async function () {
+      if (!precisaG()) return; b.disabled = true;
       try {
-        var pl = await lerPlanilha(tipo), dados = [], n = 0, cols = colunas(tipo);
+        var x = achar(b.dataset.cep), pl = await lerAba(x.id, colunas(tipo)), dados = [], n = 0;
         for (var i = 0; i < pl.linhas.length; i++) {
           var l = pl.linhas[i]; if (D.dig(l.cep).length !== 8 || (l.rua && l.bairro && l.municipio && l.uf)) continue;
           var c = await viaCep(l.cep); if (!c) continue; n++;
           ['rua', 'bairro', 'municipio', 'uf'].forEach(function (k) { if (!l[k] && c[k] && pl.pos[k] >= 0) dados.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[c[k]]] }); });
         }
-        await escreverCelulas(pl.reg.id, dados); msg(n ? n + ' endereço(s) completado(s) pelo CEP ✓' : 'Nenhuma linha com CEP e endereço incompleto.', 'ok');
+        await escreverCelulas(x.id, dados); msg(n ? n + ' endereço(s) completado(s) pelo CEP ✓' : 'Nenhuma linha com CEP e endereço incompleto.', 'ok');
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
       b.disabled = false;
-    };
-    if ($('#dgGerarTodos')) $('#dgGerarTodos').onclick = async function () {
-      if (!precisaG()) return; var b = this; b.disabled = true;
+    }; });
+    corpo.querySelectorAll('[data-gerar]').forEach(function (b) { b.onclick = async function () {
+      if (!precisaG()) return; b.disabled = true;
       try {
-        var pl = await lerPlanilha(tipo), fila = pl.linhas.filter(function (l) { return (/^(gerar|falta dado)$/i.test(l.situacao) || (!l.situacao && l.nome)) && l.nome; }), zip = new raiz.JSZip(), feitos = 0, faltas = 0, log = [];
-        if (!fila.length) { msg('Nenhuma linha com Situação “Gerar”.', 'erro'); b.disabled = false; return; }
-        var escrever = function (l, k, v) { if (pl.pos[k] >= 0) dadosP.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[v]] }); }, dadosP = [];
+        var lote = achar(b.dataset.gerar), pl = await lerAba(lote.id, colunas(tipo));
+        var fila = pl.linhas.filter(function (l) { return l.nome && /^(gerar|falta dado)$/i.test(l.situacao || 'gerar'); }), zip = new raiz.JSZip(), feitos = 0, faltas = 0, log = [], dadosP = [];
+        if (!fila.length) { msg('Nenhuma linha com Situação “Gerar” ou “Falta dado” nessa planilha.', 'erro'); b.disabled = false; return; }
+        var escrever = function (l, k, v) { if (pl.pos[k] >= 0) dadosP.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[v]] }); };
         for (var i = 0; i < fila.length; i++) {
           var l = fila[i]; msg('Gerando ' + (i + 1) + ' de ' + fila.length + ': ' + esc(l.nome) + '…');
           if (!l.pessoa) l.pessoa = D.dig(l.documento).length === 11 ? 'Pessoa física' : 'Pessoa jurídica';
           if (!l.dataDistrato) l.dataDistrato = hojeBR();
-          var f = D.faltando(tipo, l);
+          var f = D.faltando(tipo, l), lid = l.id || ('L' + l._linha);
           if (f.length) { faltas++; escrever(l, 'situacao', 'Falta dado'); escrever(l, 'falta', f.join(', ')); log.push([l.nome, 'Falta: ' + f.join(', '), 'ruim']); continue; }
           try {
-            var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && (x.id === l.id || x.planilhaId === (/^g\d/.test(l.id) || !l.id ? 'g' + D.dig(l.instalacao) : l.id)); })[0] || null;
-            var r = await gerarEGuardar(tipo, l, null, antigo, { planilhaId: l.id || 'g' + D.dig(l.instalacao), naPlanilha: true });
+            var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.loteId === lote.id && x.planilhaId === lid; })[0] || null;
+            var r = await gerarEGuardar(tipo, l, null, antigo, { loteId: lote.id, planilhaId: lid });
+            await registrarNaPlanilha(tipo, r.item);
             zip.file(r.item.arquivo, r.bytes); feitos++;
-            escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo);
-            if (!l.id) escrever(l, 'id', 'g' + D.dig(l.instalacao));
+            escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo); if (!l.id) escrever(l, 'id', lid);
             log.push([l.nome, 'Gerado' + (r.avisos.length ? ' com aviso: ' + r.avisos.join(' · ') : ''), r.avisos.length ? 'meio' : 'ok']);
           } catch (e) { escrever(l, 'falta', e.message); log.push([l.nome, 'Erro: ' + e.message, 'ruim']); }
         }
-        await escreverCelulas(pl.reg.id, dadosP);
+        await escreverCelulas(lote.id, dadosP);
         if (feitos) baixar(await zip.generateAsync({ type: 'uint8array' }), 'Distratos de Geradores - ' + D.TIPOS[tipo].nome + ' - ' + hojeBR().replace(/\//g, '-') + '.zip', 'application/zip');
-        msg('<b>' + feitos + '</b> distrato(s) gerado(s)' + (feitos ? ' (Word baixado num .zip; os PDFs ficam prontos em alguns minutos na aba Distratos gerados)' : '') + (faltas ? ' · <b>' + faltas + '</b> com dado faltando (veja a coluna “O que falta” na planilha)' : '') + '.', feitos ? 'ok' : 'erro');
+        msg('<b>' + feitos + '</b> distrato(s) gerado(s)' + (feitos ? ' (Word baixado num .zip; estão em Distratos gerados e na planilha de distratos gerados; os PDFs ficam prontos em alguns minutos)' : '') + (faltas ? ' · <b>' + faltas + '</b> com dado faltando (veja “O que falta” na planilha)' : '') + '.', feitos ? 'ok' : 'erro');
         $('#dgPLog').innerHTML = '<div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Gerador</th><th>Resultado</th></tr></thead><tbody>' + log.map(function (x) { return '<tr' + (x[2] === 'ruim' ? ' class="pc-sem"' : '') + '><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>';
         var q = document.querySelector('#tipo-' + tipo + ' .dg-qtd'); if (q) q.textContent = '(' + (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).length + ')';
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
       b.disabled = false;
-    };
+    }; });
   }
 
   /* ---------- Distratos gerados ---------- */
@@ -439,7 +446,7 @@
     var s = st(tipo), lista = (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).sort(function (a, b) { return String(b.em).localeCompare(String(a.em)); });
     var q = s.busca.toLowerCase(), vis = lista.filter(function (x) { return !q || (x.dados.nome + ' ' + x.dados.instalacao + ' ' + x.dados.documento).toLowerCase().indexOf(q) >= 0; });
     corpo.innerHTML = '<div class="card" style="padding:18px"><div class="pc-topo-lista"><input id="dgBusca" placeholder="Buscar por gerador, instalação ou CNPJ/CPF" value="' + esc(s.busca) + '"><button class="btn ghost" id="dgAtualiza">Atualizar lista</button>' +
-      (registro.planilhas && registro.planilhas[tipo] ? '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(registro.planilhas[tipo].link) + '">Abrir planilha Google</a>' : '') +
+      (registro.planilhas && registro.planilhas[tipo] ? '<a class="btn ghost" target="_blank" rel="noopener" href="' + esc(registro.planilhas[tipo].link) + '">Abrir planilha de distratos gerados</a>' : '') +
       '<button class="btn ghost" id="dgExcel">Baixar em Excel</button><button class="btn ghost" id="dgAtuPl" title="Coloca na planilha os distratos que ainda não estão lá">Atualizar planilha</button></div>' +
       (vis.length ? '<div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Gerador</th><th>Instalação</th><th>Pessoa</th><th>Data do distrato</th><th>Gerado</th><th></th></tr></thead><tbody>' +
         vis.map(function (x) {
