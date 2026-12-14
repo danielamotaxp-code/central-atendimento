@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="plataforma"></div>
-  <script src="kit/plataforma.js?v=41"></script>
+  <script src="kit/plataforma.js?v=42"></script>
   <script>
   /* Portal único: um login e um menu com todas as páginas.
      Cada página continua no próprio repositório; aqui só fica o acesso. */
@@ -29,6 +29,7 @@
       rodape: '© 2026 WeGen, SmartBen e WattWise · versão 1.0',
       registroAcessos: 'registros/acessos',
       novidades: [
+        ['14/12/2026', 'Nova página: CIB dos Geradores (WeGen, SmartBen e WattWise). Envie a planilha dos geradores e a plataforma cria a planilha do Google de cada empresa para preencher o CIB, com o passo a passo para achar o CIB.'],
         ['10/12/2026', 'Nova página no lado WattWise: Verificação Sicoob, com as abas Boletos duplicados e Boletos cancelados (abaixo de R$ 20,00). Uma extensão do Chrome confere cada boleto no Sicoob já logado e o resultado vai para a planilha do Google, com a coluna Regularizado / Não regularizado.'],
         ['07/12/2026', 'Faturas e Contratos também para WeGen e SmartBen (lado WeGen e SmartBen), com a troca WeGen | SmartBen no topo da página. Cada empresa com os próprios dados.'],
         ['04/12/2026', 'Central de Contratos: Contratos de Parceiros (Termo de Parceria Wattcoop) — preencha os dados e o contrato sai pronto no Word, registrado na planilha.'],
@@ -42,7 +43,7 @@
       ],
       letra: 'P',
       cor: '#111111',
-      versao: '41',
+      versao: '42',
       repoSite: R + 'central-atendimento',
       cofre: 'cofre.json',
       repoDados: R + 'central-atendimento-dados',
@@ -76,6 +77,8 @@
           src: '/central-distratos/app.html', repos: [R + 'central-distratos', R + 'central-distratos-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'contratos', nome: 'Central de Contratos', descricao: 'Contratos: cada tipo na sua página', marcas: ['wegen', 'smartben'],
           google: true, src: '/central-atendimento/contratos/app.html', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
+        { id: 'cib', nome: 'CIB dos Geradores', descricao: 'CIB de cada gerador para a nota fiscal da usina', marcas: ['wegen', 'smartben', 'wattwise'],
+          google: true, src: '/central-atendimento/cib/app.html', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'auditoria', nome: 'Auditoria de Injeção', descricao: 'Injeção e consumo por instalação', marcas: ['wegen', 'smartben'],
           planilhas: [{ id: 'cancelamentos', nome: 'CANCELAMENTOS E AUDITORIAS', dica: 'A lista de auditorias vem dessa planilha. Registre a auditoria lá primeiro e depois use esta página.' }],
           alvoPlanilha: '#app',

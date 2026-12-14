@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<script src="/central-atendimento/kit/modulo.js?v=3" data-modulo="cib"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CIB dos Geradores</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../contratos/estilo.css?v=1">
+<link rel="stylesheet" href="../sicoob/sicoob.css?v=1">
+<style>
+:root { --accent: #1d5fc2; --accent-soft: #e3edfb; }
+html[data-emp="wegen"] { --accent: #1e874b; --accent-soft: #e3f4ea; }
+html[data-emp="wattwise"] { --accent: #d23c80; --accent-soft: #fbe4ef; }
+.cib-tut h3 { margin: 16px 0 6px; font-size: 16px; }
+.cib-tut ol, .cib-tut ul { margin: 6px 0 0; padding-left: 22px; }
+.cib-tut li { margin: 5px 0; }
+.cib-quadro { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg); margin-top: 10px; }
+.cib-sit { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin-top: 8px; font-size: 14px; }
+.cib-sit b { white-space: nowrap; }
+details.cib-det { margin-top: 10px; }
+details.cib-det summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header class="top">
+    <div>
+      <h1>CIB dos Geradores</h1>
+      <p class="sub">O CIB (Cadastro Imobiliário Brasileiro) de cada gerador, para a nota fiscal do aluguel da usina. Uma planilha do Google para cada empresa.</p>
+    </div>
+  </header>
+  <nav class="vs-abas" role="tablist" aria-label="Empresa">
+    <button type="button" role="tab" data-emp="wegen" aria-selected="false">WeGen</button>
+    <button type="button" role="tab" data-emp="smartben" aria-selected="false">SmartBen</button>
+    <button type="button" role="tab" data-emp="wattwise" aria-selected="false">WattWise</button>
+  </nav>
+  <div id="painel"></div>
+</div>
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+<script src="../sicoob/vendor/xlsx.bundle.js"></script>
+<script src="cib.js?v=1"></script>
+</body>
+</html>
