@@ -136,7 +136,54 @@
     return r;
   }
 
-  var nucleo = { lerGeradores: lerGeradores, linhaDe: linhaDe, COLUNAS: COLUNAS, C: C, cibValido: cibValido, contatoCerto: contatoCerto, resumo: resumo, chavePer: chavePer };
+  /* ---------- CIB já achado em planilhas anteriores (um gerador não pode ter CIB novo) ---------- */
+  function chaveGer(doc, nome) { var d = dig(doc); return d.length >= 11 ? 'd' + d : (String(nome || '').trim() ? 'n' + N(nome) : ''); }
+  // junta o que já foi preenchido em planilhas (valores com cabeçalho): por instalação e por gerador
+  function mapaAntigo(listas) {
+    var porInst = {}, porGer = {};
+    (listas || []).forEach(function (valores) {
+      var cab = ((valores && valores[0]) || []).map(String);
+      (valores || []).slice(1).forEach(function (l) {
+        var o = {}; cab.forEach(function (n, i) { o[n] = l && l[i] != null ? String(l[i]).trim() : ''; });
+        var k = dig(o['Chave (não alterar)'] || o['Número da instalação']); if (!k) return;
+        var cib = String(o['CIB'] || '').toUpperCase();
+        if (!porInst[k] || (!porInst[k]['CIB'] && cib)) porInst[k] = o;
+        if (cib) [chaveGer(o['CPF/CNPJ'], ''), chaveGer('', o['Gerador']), chaveGer('', o['Razão social'])].forEach(function (g) { if (g) (porGer[g] = porGer[g] || {})[cib] = k; });
+      });
+    });
+    return { porInst: porInst, porGer: porGer };
+  }
+  var HERDA = ['Razão social', 'CPF/CNPJ', 'Endereço completo', 'Cidade', 'UF', 'CEP', 'CIB', 'Situação do CIB', 'Contato com o gerador', 'Data do contato', 'Observação'];
+  // completa a linha nova com o que a planilha antiga já tinha; devolve 'inst' (mesma usina), 'ger' (CIB de outra usina do mesmo gerador), 'varios' ou ''
+  function herdar(linha, m) {
+    if (!m) return '';
+    var o = m.porInst[dig(linha[C['Chave (não alterar)']])];
+    if (o) {
+      HERDA.forEach(function (n) { if (o[n] && !String(linha[C[n]] || '').trim()) linha[C[n]] = o[n]; });
+      if (o['Situação do CIB']) linha[C['Situação do CIB']] = o['Situação do CIB'];
+      if (o['Contato com o gerador']) linha[C['Contato com o gerador']] = o['Contato com o gerador'];
+      if (o['CIB']) return 'inst';
+    }
+    if (String(linha[C['CIB']] || '').trim()) return '';
+    var cibs = null;
+    [chaveGer(linha[C['CPF/CNPJ']], ''), chaveGer('', linha[C['Gerador']]), chaveGer('', linha[C['Razão social']])].some(function (g) { if (g && m.porGer[g]) { cibs = m.porGer[g]; return true; } return false; });
+    if (!cibs) return '';
+    var ks = Object.keys(cibs), obs = String(linha[C['Observação']] || '').trim();
+    if (ks.length === 1) {
+      linha[C['CIB']] = ks[0]; linha[C['Situação do CIB']] = 'CIB preenchido'; linha[C['Contato com o gerador']] = 'Não é necessário';
+      linha[C['Observação']] = (obs ? obs + ' · ' : '') + 'CIB trazido da planilha anterior (mesmo gerador, instalação ' + cibs[ks[0]] + ')';
+      return 'ger';
+    }
+    linha[C['Observação']] = (obs ? obs + ' · ' : '') + 'Este gerador já tem CIB na planilha anterior: ' + ks.join(', ') + ' — escolha o certo';
+    return 'varios';
+  }
+  function linhasHerdadas(usinas, m) {
+    var cont = { inst: 0, ger: 0, varios: 0 };
+    var linhas = usinas.map(function (u) { var l = linhaDe(u), r = herdar(l, m); if (r) cont[r]++; return l; });
+    return { linhas: linhas, cont: cont };
+  }
+
+  var nucleo = { lerGeradores: lerGeradores, linhaDe: linhaDe, COLUNAS: COLUNAS, C: C, cibValido: cibValido, contatoCerto: contatoCerto, resumo: resumo, chavePer: chavePer, mapaAntigo: mapaAntigo, herdar: herdar, linhasHerdadas: linhasHerdadas };
   raiz.CIBNucleo = nucleo;
   if (typeof document === 'undefined' || !document.getElementById('painel')) return;
 
@@ -233,15 +280,15 @@
       { setBasicFilter: { filter: { range: tudo } } }
     ];
   }
-  async function criarPlanilha(dados) {
-    var nlin = dados.usinas.length + 1, ncol = COLUNAS.length;
+  async function criarPlanilha(dados, antigo) {
+    var nlin = dados.usinas.length + 1, ncol = COLUNAS.length, h = linhasHerdadas(dados.usinas, antigo);
     var p = await api('POST', '', { properties: { title: 'CIB dos Geradores – ' + EMP[emp].nome, locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
       sheets: [{ properties: { title: ABA, gridProperties: { rowCount: nlin, columnCount: ncol, frozenRowCount: 1, frozenColumnCount: 1 } } }] });
     var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId;
     try { if (window.PLAT && PLAT.google && PLAT.google.abrirParaTodos) await PLAT.google.abrirParaTodos(id); } catch (e) { console.warn(e); }
-    await api('PUT', '/' + id + '/values/' + intervalo('A1') + '?valueInputOption=RAW', { values: [COLUNAS].concat(dados.usinas.map(linhaDe)) });
+    await api('PUT', '/' + id + '/values/' + intervalo('A1') + '?valueInputOption=RAW', { values: [COLUNAS].concat(h.linhas) });
     await api('POST', '/' + id + ':batchUpdate', { requests: pedidosFormato(sid, nlin) });
-    return { id: id, sid: sid, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
+    return { id: id, sid: sid, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', cont: h.cont };
   }
   // planilha Excel com as mesmas colunas e o mesmo formato (Arial 12, centralizado, bordas, cabeçalho colorido)
   function baixarExcel(valores) {
@@ -268,7 +315,7 @@
     var valores = await lerValores(reg.id), cab = (valores[0] || []).map(String);
     var ich = cab.indexOf('Chave (não alterar)'), iper = cab.indexOf('Último período'), ja = {}, linhas = [];
     valores.slice(1).forEach(function (l, i) { var k = dig(l[ich]); if (k) ja[k] = i + 2; });
-    var novas = dados.usinas.filter(function (u) { return !ja[u.inst]; }), atual = [];
+    var novas = dados.usinas.filter(function (u) { return !ja[u.inst]; }), atual = [], cont = { inst: 0, ger: 0, varios: 0 };
     dados.usinas.forEach(function (u) { if (ja[u.inst] && iper >= 0 && u.periodo) atual.push({ range: "'" + ABA + "'!" + L(iper) + ja[u.inst], values: [[u.periodo]] }); });
     if (atual.length) await api('POST', '/' + reg.id + '/values:batchUpdate', { valueInputOption: 'RAW', data: atual });
     if (novas.length) {
@@ -276,14 +323,30 @@
       var meta = await api('GET', '/' + reg.id + '?fields=sheets.properties');
       var sh = meta.sheets.filter(function (s) { return s.properties.title === ABA; })[0] || meta.sheets[0], sid = sh.properties.sheetId;
       if (sh.properties.gridProperties.rowCount < nlin) await api('POST', '/' + reg.id + ':batchUpdate', { requests: [{ appendDimension: { sheetId: sid, dimension: 'ROWS', length: nlin - sh.properties.gridProperties.rowCount } }] });
-      await api('PUT', '/' + reg.id + '/values/' + intervalo('A' + ini) + '?valueInputOption=RAW', { values: novas.map(linhaDe) });
+      // usina nova de gerador que já tem CIB (nesta planilha ou numa anterior) já entra com o CIB dele
+      var h = linhasHerdadas(novas, mapaAntigo([valores].concat(await valoresAnteriores(reg)))); cont = h.cont;
+      await api('PUT', '/' + reg.id + '/values/' + intervalo('A' + ini) + '?valueInputOption=RAW', { values: h.linhas });
       // refaz a formatação para cobrir as linhas novas (regras antigas saem antes, para não acumular)
       var fmt = await api('GET', '/' + reg.id + '?fields=sheets(properties.sheetId,conditionalFormats)');
       var shf = fmt.sheets.filter(function (s) { return s.properties.sheetId === sid; })[0], n = (shf && shf.conditionalFormats || []).length, tira = [];
       for (var i = n - 1; i >= 0; i--) tira.push({ deleteConditionalFormatRule: { sheetId: sid, index: i } });
       await api('POST', '/' + reg.id + ':batchUpdate', { requests: tira.concat([{ clearBasicFilter: { sheetId: sid } }]).concat(pedidosFormato(sid, nlin)) });
     }
-    return { novas: novas.length, total: valores.length - 1 + novas.length };
+    return { novas: novas.length, total: valores.length - 1 + novas.length, cont: cont };
+  }
+  // valores das planilhas anteriores desta empresa (as que foram substituídas por uma planilha nova)
+  async function valoresAnteriores(reg) {
+    var out = [];
+    for (var i = 0; i < ((reg && reg.anteriores) || []).length; i++) { try { out.push(await lerValores(reg.anteriores[i].id)); } catch (e) { console.warn('planilha anterior', e); } }
+    return out;
+  }
+  function textoHerdado(c) {
+    if (!c) return '';
+    var p = [];
+    if (c.inst) p.push(c.inst + ' com o CIB/dados da planilha anterior');
+    if (c.ger) p.push(c.ger + ' com o CIB de outra usina do mesmo gerador');
+    if (c.varios) p.push(c.varios + ' com mais de um CIB do gerador para escolher (ver Observação)');
+    return p.length ? ' · ' + p.join(' · ') : '';
   }
   // acerta a coluna Contato com o gerador conforme a situação (Sem CIB → A solicitar; A buscar / CIB preenchido → Não é necessário)
   async function acertarContatos(reg) {
@@ -316,7 +379,7 @@
     var reg = registro[emp], E = EMP[emp];
     painel.innerHTML =
       '<section class="card vs-passo"><span class="vs-num">1</span><div><h2>Planilha dos geradores da ' + esc(E.nome) + '</h2>' +
-        '<p class="vs-dica">A mesma de Faturas e Contratos: a <b>' + esc(E.entrada) + '</b>. ' + (reg ? 'Enviar de novo só acrescenta as usinas novas; o que já foi preenchido não muda.' : 'Ela vira a planilha do Google “CIB dos Geradores – ' + esc(E.nome) + '” e também baixa em Excel.') + '</p>' +
+        '<p class="vs-dica">A mesma de Faturas e Contratos: a <b>' + esc(E.entrada) + '</b>. ' + (reg ? 'Enviar de novo só acrescenta as usinas novas; o que já foi preenchido não muda. Se gerar uma planilha nova, cada gerador que já tem CIB continua com o mesmo CIB (nunca um CIB novo para o mesmo gerador).' : 'Ela vira a planilha do Google “CIB dos Geradores – ' + esc(E.nome) + '” e também baixa em Excel.') + '</p>' +
         '<details class="cib-det"><summary>Onde pegar essa planilha?</summary><div class="vs-dica">' + ondePegar() + '</div></details>' +
         '<div class="vs-linha" style="margin-top:10px"><input type="file" id="cArq" accept=".xlsx,.xls,.csv"></div><div id="cLido"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilha (Google e Excel)</h2><div id="cPlan"></div></div></section>' +
@@ -338,26 +401,35 @@
       (lido.tipo === 'ordem' ? ' (meses mais recentes da ordem de pagamento)' : lido.tipo === 'usinas' ? ' (Conectadas e Em processo de desconexão)' : '') + '.' +
       (lido.temEndereco ? '' : ' Essa planilha não tem endereço: as colunas de endereço vêm em branco para vocês completarem.') + '</p>' +
       '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="cGerar"' + (ocupado ? ' disabled' : '') + '>' + (reg ? 'Acrescentar as usinas novas (Google e Excel)' : 'Criar a planilha (Google e Excel)') + '</button>' +
+      (reg ? '<button class="btn ghost" id="cNova"' + (ocupado ? ' disabled' : '') + ' title="Cria outra planilha do Google. O CIB de cada gerador vem da planilha atual, para não gerar um CIB novo para quem já tem.">Gerar uma planilha nova (traz os CIBs da atual)</button>' : '') +
       (googleOk() ? '' : '<span class="vs-dica">Precisa do Google conectado (botão no topo da página).</span>') + '<span class="vs-dica" id="cMsg"></span></div>';
-    $('#cGerar').onclick = gerar;
+    $('#cGerar').onclick = function () { gerar(false); };
+    if ($('#cNova')) $('#cNova').onclick = function () { gerar(true); };
   }
-  async function gerar() {
+  async function gerar(nova) {
     if (!googleOk()) { G() && G().entrarPelaPagina && G().entrarPelaPagina(); return; }
-    var b = $('#cGerar'), msg = $('#cMsg'); ocupado = true; b.disabled = true; b.textContent = 'Trabalhando…';
+    var b = $(nova === true ? '#cNova' : '#cGerar'), msg = $('#cMsg'); ocupado = true; document.querySelectorAll('#cGerar,#cNova').forEach(function (x) { x.disabled = true; }); b.textContent = 'Trabalhando…';
     try {
       var reg = registro[emp], txt;
-      if (!reg) {
-        var g = await criarPlanilha(lido);
-        await salvarRegistro(function (r) { r[emp] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem(), arquivo: lido.arquivo, usinas: lido.usinas.length }; return r; }, 'CIB dos Geradores: planilha da ' + EMP[emp].nome);
-        txt = 'Planilha criada com ' + lido.usinas.length + ' usina(s) ✓';
+      if (!reg || nova === true) {
+        // planilha nova: traz o CIB (e o que já foi preenchido) da planilha atual e das anteriores
+        var antigo = reg ? mapaAntigo([await lerValores(reg.id)].concat(await valoresAnteriores(reg))) : null;
+        var g = await criarPlanilha(lido, antigo);
+        await salvarRegistro(function (r) {
+          var velho = r[emp] || reg, ant = velho ? [{ id: velho.id, link: velho.link, criadoEm: velho.criadoEm, criadoPor: velho.criadoPor, substituidaEm: new Date().toISOString() }].concat(velho.anteriores || []) : [];
+          r[emp] = { id: g.id, link: g.link, criadoEm: new Date().toISOString(), criadoPor: quem(), arquivo: lido.arquivo, usinas: lido.usinas.length };
+          if (ant.length) r[emp].anteriores = ant;
+          return r;
+        }, 'CIB dos Geradores: planilha ' + (reg ? 'nova ' : '') + 'da ' + EMP[emp].nome);
+        txt = 'Planilha ' + (reg ? 'nova ' : '') + 'criada com ' + lido.usinas.length + ' usina(s) ✓' + textoHerdado(g.cont);
       } else {
         var a = await atualizarPlanilha(reg, lido);
         await salvarRegistro(function (r) { r[emp] = Object.assign({}, r[emp] || reg, { atualizadoEm: new Date().toISOString(), atualizadoPor: quem(), arquivo: lido.arquivo, usinas: a.total }); return r; }, 'CIB dos Geradores: planilha da ' + EMP[emp].nome + ' atualizada');
-        txt = a.novas ? a.novas + ' usina(s) nova(s) acrescentada(s) ✓' : 'Nenhuma usina nova: a planilha já tinha todas ✓';
+        txt = (a.novas ? a.novas + ' usina(s) nova(s) acrescentada(s) ✓' : 'Nenhuma usina nova: a planilha já tinha todas ✓') + textoHerdado(a.cont);
       }
       try { baixarExcel(await lerValores(registro[emp].id)); txt += ' · Excel baixado'; } catch (e) { txt += ' · não consegui baixar o Excel: ' + e.message; }
       lido = null; toast(txt); desenhar(); carregarResumo();
-    } catch (e) { msg.textContent = 'Não deu: ' + e.message; b.disabled = false; b.textContent = registro[emp] ? 'Acrescentar as usinas novas (Google e Excel)' : 'Criar a planilha (Google e Excel)'; }
+    } catch (e) { msg.textContent = 'Não deu: ' + e.message; ocupado = false; desenharLido(); $('#cMsg').textContent = 'Não deu: ' + e.message; return; }
     ocupado = false;
   }
   function desenharPlanilha() {
