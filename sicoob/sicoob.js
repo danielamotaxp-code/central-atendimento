@@ -508,13 +508,14 @@
   }
   function desenharBusca(soStatus) {
     var el = $('#vsBusca'); if (!el) return;
-    var v = extMov(), st = busca.st, pronto = v && st && st.ok && st.logado;
+    var v = extMov(), st = busca.st, pronto = v && v >= '1.0.1' && st && st.ok && st.logado;
     var stTxt = !v ? '<span class="vs-tag ruim">extensão não instalada</span> Instale a extensão (passo a passo abaixo) e recarregue a página (Ctrl+F5).'
       : !st ? '<span class="vs-tag">conferindo…</span>'
       : !st.ok ? '<span class="vs-tag ruim">erro</span> ' + esc(st.erro || '')
       : !st.aba ? '<span class="vs-tag ruim">Sicoob fechado</span> Clique em Abrir o Sicoob e entre pelo QR Code.'
       : st.situacao === 'semExtensaoSicoob' ? '<span class="vs-tag ruim">Chrome errado</span> Este Chrome não tem a extensão de segurança do Sicoob. Use o Chrome em que você entra no Sicoob.'
       : !st.logado ? '<span class="vs-tag ruim">Sicoob sem login</span> Entre no Sicoob pelo QR Code no celular.'
+      : v < '1.0.1' ? '<span class="vs-tag ruim">atualize a extensão</span> Salve a extensão de novo (passo a passo abaixo) e clique em ↻ nela em chrome://extensions.'
       : '<span class="vs-tag ok">pronto</span> Extensão ' + esc(v) + ' · Sicoob logado numa aba deste Chrome.';
     if (soStatus && $('#vsBuscaSt')) { $('#vsBuscaSt').innerHTML = stTxt; if ($('#vsAbrirSicoob')) { $('#vsAbrirSicoob').nextSibling.textContent = pronto ? 'O Sicoob já está logado numa aba: pode clicar em Buscar no Sicoob.' : 'Abre o Sicoob numa aba nova: entre pelo QR Code no celular e volte para esta página.'; } var b0 = $('#vsBuscar'); if (b0 && !busca.rodando) b0.disabled = !pronto; return; }
     var pp = periodoPadrao(), de = ($('#vsBDe') && $('#vsBDe').value) || isoDeBR(pp.de), ate = ($('#vsBAte') && $('#vsBAte').value) || isoDeBR(pp.ate), emp = ($('#vsBEmp') && $('#vsBEmp').value) || 'WISECOOP';

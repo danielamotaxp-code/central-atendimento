@@ -65,8 +65,21 @@ chrome.runtime.onMessage.addListener(function (msg, sender, responder) {
 /* Roda dentro da aba da Movimentação (mesma origem, com o login da pessoa): preenche o filtro, clica em Consultar e exporta em XLSX. */
 async function consultarExportar(tipo, de, ate, empresa) {
   var t0 = Date.now();
+  // aba do Sicoob em segundo plano: o Chrome atrasa muito os relógios (setTimeout), então a espera é pelo aviso do próprio PrimeFaces
+  // de que a consulta terminou (pfAjaxComplete), sem ficar perguntando de tempos em tempos.
   function ocioso() { return !(window.PrimeFaces && PrimeFaces.ajax && PrimeFaces.ajax.Queue && !PrimeFaces.ajax.Queue.isEmpty()); }
-  async function espera(ms) { await new Promise(function (r) { setTimeout(r, 400); }); var t = Date.now(); while (!ocioso() && Date.now() - t < ms) await new Promise(function (r) { setTimeout(r, 250); }); }
+  function depoisDoAjax(acao, ms) {
+    return new Promise(function (ok) {
+      var feito = false, $j = window.jQuery || window.$;
+      function fim(v) { if (feito) return; feito = true; if ($j) $j(document).off('pfAjaxComplete', aoTerminar); ok(v); }
+      function aoTerminar() { if (ocioso()) Promise.resolve().then(function () { fim(true); }); }
+      if ($j) $j(document).on('pfAjaxComplete', aoTerminar);
+      acao();
+      if (ocioso()) return fim(true); // a ação não disparou consulta ao servidor
+      setTimeout(function () { fim(ocioso()); }, ms);
+    });
+  }
+  async function espera() { /* compatibilidade */ }
   function el(id) { return document.getElementById(id); }
   function avisos() { return ['alertas:errosGerais', 'idPeriodoAlert', 'idCpfCnpjSacadoAlert'].map(function (i) { var e = el(i); return e ? e.innerText.trim() : ''; }).filter(Boolean).join(' '); }
   try {
@@ -74,14 +87,14 @@ async function consultarExportar(tipo, de, ate, empresa) {
     if (empresa && el('idEmpresa')) {
       var op = Array.prototype.filter.call(el('idEmpresa').options, function (o) { return o.text.toUpperCase().indexOf(String(empresa).toUpperCase()) >= 0; })[0];
       if (!op) return { ok: false, erro: 'A empresa "' + empresa + '" não aparece no Sicoob.' };
-      if (el('idEmpresa').value !== op.value) { el('idEmpresa').value = op.value; el('idEmpresa').dispatchEvent(new Event('change', { bubbles: true })); await espera(30000); }
+      if (el('idEmpresa').value !== op.value) await depoisDoAjax(function () { el('idEmpresa').value = op.value; el('idEmpresa').dispatchEvent(new Event('change', { bubbles: true })); }, 60000);
     }
     var s = el('idTipoConsulta');
-    if (s.value !== tipo) { s.value = tipo; s.dispatchEvent(new Event('change', { bubbles: true })); await espera(30000); }
+    if (s.value !== tipo) await depoisDoAjax(function () { s.value = tipo; s.dispatchEvent(new Event('change', { bubbles: true })); }, 60000);
     ['idCpfCnpjSacado', 'idNomePagador'].forEach(function (i) { if (el(i)) el(i).value = ''; });
     el('idDataEntradaInicio_input').value = de; el('idDataEntradaFim_input').value = ate;
-    el('idBtnConsulta').click(); await espera(120000);
-    if (!ocioso()) return { ok: false, erro: 'O Sicoob demorou demais para responder à consulta.' };
+    var terminou = await depoisDoAjax(function () { el('idBtnConsulta').click(); }, 240000);
+    if (!terminou) return { ok: false, erro: 'O Sicoob demorou demais para responder à consulta.' };
     var tab = el('idTabelaMovimentacao'), pag = el('idTabelaMovimentacao_paginator_bottom');
     var nomeTipo = s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : tipo;
     if (!tab) { var av = avisos(); return av && !/imagens do tipo/i.test(av) ? { ok: false, erro: 'O Sicoob avisou: ' + av } : { ok: true, vazio: true, tipoNome: nomeTipo, de: de, ate: ate, ms: Date.now() - t0 }; }
