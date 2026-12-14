@@ -525,12 +525,13 @@
       '<div class="vs-linha"><div class="field"><label for="vsBDe">Vencimentos de</label><input type="date" id="vsBDe" value="' + esc(de) + '"></div>' +
       '<div class="field"><label for="vsBAte">até</label><input type="date" id="vsBAte" value="' + esc(ate) + '"></div>' +
       '<div class="field"><label for="vsBEmp">Empresa no Sicoob</label><select id="vsBEmp">' + EMPRESAS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === emp ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></div></div>' +
-      '<label class="vs-dica" style="display:block;margin-top:8px"><input type="checkbox" id="vsBProrr"' + ($('#vsBProrr') && $('#vsBProrr').checked ? ' checked' : '') + '> Buscar também a Prorrogação (opcional; deixa a busca mais demorada)</label>' +
+      '<label class="vs-dica" style="display:block;margin-top:8px"><input type="checkbox" id="vsBSalvar"' + (!$('#vsBSalvar') || $('#vsBSalvar').checked ? ' checked' : '') + '> Salvar também cada planilha no computador (pasta Downloads)</label>' +
+      '<label class="vs-dica" style="display:block;margin-top:4px"><input type="checkbox" id="vsBProrr"' + ($('#vsBProrr') && $('#vsBProrr').checked ? ' checked' : '') + '> Buscar também a Prorrogação (opcional; deixa a busca mais demorada)</label>' +
       '<p class="vs-dica" style="margin:6px 0 0">Tempo esperado: a <b>Entrada</b> e a <b>Liquidação e baixa</b> são as maiores (um mês de vencimentos tem cerca de 150 páginas no Sicoob, mais ou menos 1 minuto cada); Vencido e A vencer levam segundos.</p>' +
       '<div class="vs-linha" style="margin-top:10px"><button class="btn" id="vsBuscar"' + (pronto && !busca.rodando ? '' : ' disabled') + '>' + (busca.rodando ? 'Buscando…' : 'Buscar no Sicoob') + '</button>' +
       (busca.rodando ? '<button class="btn ghost" id="vsBParar">Parar</button>' : '') + '<button class="btn ghost peq" id="vsBConf">Conferir de novo</button><span class="vs-dica" id="vsBuscaSt">' + stTxt + '</span></div>' +
-      (busca.log.length ? '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Período</th><th>Resultado</th><th>Tempo</th></tr></thead><tbody>' +
-        busca.log.map(function (l) { return '<tr><td><b>' + esc(l.tipo) + '</b></td><td>' + esc(l.de + ' a ' + l.ate) + '</td><td><span class="vs-tag ' + l.nivel + '">' + esc(l.res) + '</span>' + (l.det ? ' <small class="muted">' + esc(l.det) + '</small>' : '') + '</td><td>' + esc(l.tempo || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+      (busca.log.length ? '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Período</th><th>Resultado</th><th>Tempo</th><th>Arquivo</th></tr></thead><tbody>' +
+        busca.log.map(function (l) { return '<tr><td><b>' + esc(l.tipo) + '</b></td><td>' + esc(l.de + ' a ' + l.ate) + '</td><td><span class="vs-tag ' + l.nivel + '">' + esc(l.res) + '</span>' + (l.det ? ' <small class="muted">' + esc(l.det) + '</small>' : '') + '</td><td>' + esc(l.tempo || '') + '</td><td>' + (l.arquivo ? '<button class="btn ghost peq" data-baixar="' + busca.log.indexOf(l) + '">Baixar</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
       '<details class="vs-inst" style="margin-top:10px"' + (v ? '' : ' open') + '><summary><b>Como instalar a extensão (só na primeira vez)</b></summary><ol>' +
         '<li>Use o <b>Chrome em que você entra no Sicoob</b> (o que tem a extensão de segurança do Sicoob).</li>' +
         '<li>Clique em <button type="button" class="btn ghost peq" id="vsExtSalvar">📁 Salvar a extensão no computador</button> e escolha onde guardar (ex.: Documentos). A plataforma cria lá a pasta <b>plataforma-sicoob</b>. <span class="vs-dica" id="vsExtSalvarMsg"></span><br><small class="muted">Se o botão não funcionar: <a href="extensao-sicoob-planilhas.zip" download>baixe o .zip</a> e descompacte numa pasta fixa.</small></li>' +
@@ -538,6 +539,7 @@
         '<li>Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>plataforma-sicoob</b>. Deve aparecer <b>Plataforma – Sicoob (planilhas)</b>.</li>' +
         '<li>Volte aqui e aperte <b>Ctrl+F5</b>. O status acima fica <b>pronto</b> quando o Sicoob estiver logado.</li></ol></details>';
     if ($('#vsBuscar')) $('#vsBuscar').onclick = buscarNoSicoob;
+    el.querySelectorAll('[data-baixar]').forEach(function (b) { b.onclick = function () { baixarArq(busca.log[+b.dataset.baixar]); }; });
     if ($('#vsBParar')) $('#vsBParar').onclick = function () { busca.parar = true; this.disabled = true; };
     $('#vsBConf').onclick = function () { busca.st = null; desenharBusca(true); statusMov(); };
     $('#vsExtCopiar').onclick = function () { var m = $('#vsExtCopiarMsg'); navigator.clipboard.writeText('chrome://extensions').then(function () { m.textContent = '✔ Copiado.'; }, function () { m.textContent = 'Digite chrome://extensions na barra de endereço.'; }); };
@@ -556,6 +558,13 @@
       }
       m.innerHTML = '✔ Pasta <b>plataforma-sicoob</b> criada em "' + esc(destino.name) + '". Agora siga os passos 3 e 4.';
     } catch (e) { m.textContent = e && e.name === 'AbortError' ? '' : 'Não consegui salvar: ' + e.message; }
+  }
+  // salva a planilha exportada no computador (pasta Downloads), com o nome que o Sicoob dá
+  function baixarArq(l) {
+    if (!l.arquivo) return;
+    var a = document.createElement('a'), url = URL.createObjectURL(l.arquivo), d = new Date();
+    a.href = url; a.download = (l.nomeArq || 'sicoob.xlsx').replace(/\.xlsx$/i, '') + ' ' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear() + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
   async function buscarNoSicoob() {
     var de = brDeIso($('#vsBDe').value), ate = brDeIso($('#vsBAte').value), emp = $('#vsBEmp').value;
@@ -579,6 +588,8 @@
       if (r.vazio) { var vz = { arquivo: '(nenhum boleto no Sicoob)', tipo: l.t, de: l.de, ate: l.ate, conta: '', boletos: [] }; sicArqs = sicArqs.filter(function (x) { return x.tipo !== l.t; }).concat([vz]); l.res = '0 boletos'; l.nivel = 'ok'; l.det = 'o Sicoob não tem boletos nesse período'; continue; }
       try {
         var bin = atob(r.b64), u = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+        l.arquivo = new Blob([u], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }); l.nomeArq = r.nome;
+        if (!$('#vsBSalvar') || $('#vsBSalvar').checked) baixarArq(l);
         var pl = lerMovimentacao(u, r.nome);
         if (pl.tipo !== l.t) throw new Error('o Sicoob devolveu a planilha de ' + (TIPOS_MOV[pl.tipo] || pl.tipo));
         sicArqs = sicArqs.filter(function (x) { return x.tipo !== pl.tipo; }).concat([pl]);
