@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Plataforma – Sicoob (planilhas)",
+  "version": "1.0.0",
+  "description": "Busca no Sicoob (já logado) as planilhas da Movimentação de boletos para a Verificação Sicoob da plataforma. Só consulta e exporta.",
+  "permissions": ["scripting", "tabs"],
+  "host_permissions": ["https://*.sicoob.com.br/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://danielamotaxp-code.github.io/central-atendimento/*"], "js": ["ponte.js"], "run_at": "document_start", "all_frames": true }
+  ],
+  "icons": { "128": "icone.png" }
+}

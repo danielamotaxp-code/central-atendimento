@@ -469,13 +469,124 @@
         '<div class="vs-linha"><input type="file" id="vsArq" accept=".xlsx,.xls"></div><div id="vsNova"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilhas do Sicoob</h2><p class="vs-dica">No Sicoob: Cobrança → Consulta → <b>Movimentação</b> (conta 54.270-9) → para cada <b>Tipo consulta</b>, coloque o período, clique em Consultar → <b>Exportar</b> → <b>Formato XLSX</b>. Anexe todas aqui de uma vez (pode selecionar várias). A página reconhece o tipo de cada uma.</p>' +
         '<div class="vs-linha"><input type="file" id="vsSic" accept=".xlsx,.xls" multiple></div><div id="vsSicLista"></div>' +
-        '<p class="vs-dica"><i>Em breve: botão “Buscar no Sicoob”, para a extensão baixar essas planilhas sozinha.</i></p></div></section>' +
+        '<div id="vsBusca" class="vs-busca"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Comparar e criar no Google</h2><div id="vsCriarBox"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">4</span><div><h2>Verificações de ' + esc(T.nome.toLowerCase()) + '</h2><p class="vs-dica">Abra uma verificação para ver o resultado e marcar o que foi regularizado.</p><div class="vs-lista" id="vsLista"></div></div></section>';
     $('#vsArq').onchange = function () { if (this.files[0]) carregarExcel(this.files[0]); };
     $('#vsSic').onchange = function () { var a = Array.from(this.files); this.value = ''; if (a.length) carregarSicoob(a, false); };
+    desenharBusca();
     desenharNova(); desenharSicoob(); desenharCriar(); desenharLista();
   }
+  /* ---------- Buscar no Sicoob (extensão "Plataforma – Sicoob (planilhas)", canal ext-sicoob-mov) ---------- */
+  var MOVX = 'ext-sicoob-mov', pedidosMov = {}, busca = { rodando: false, parar: false, log: [], st: null };
+  var EMPRESAS = [['WISECOOP', 'WISECOOP (WattWise)'], ['SMARTBEN', 'SMARTBEN'], ['WATTCOOP', 'WATTCOOP']];
+  var TIPO_COD = { entrada: '1', liquidacao: '2', vencido: '3', avencer: '4', prorrogacao: '5' };
+  function extMov() { return document.documentElement.getAttribute('data-' + MOVX) || ''; }
+  function pedirMov(acao, dados, ms) {
+    return new Promise(function (ok) {
+      var id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      var t = setTimeout(function () { delete pedidosMov[id]; ok({ ok: false, erro: 'A extensão não respondeu a tempo.' }); }, ms || 30000);
+      pedidosMov[id] = function (r) { clearTimeout(t); ok(r); };
+      window.postMessage(Object.assign({ para: MOVX, acao: acao, pedido: id }, dados || {}), location.origin);
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.source !== window || !e.data || e.data.de !== MOVX || !e.data.pedido) return;
+    var f = pedidosMov[e.data.pedido]; if (f) { delete pedidosMov[e.data.pedido]; f(e.data); }
+  });
+  function isoDeBR(d) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || ''); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
+  function brDeIso(d) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+  function periodoPadrao() {
+    if (excel) { var mc = mapaCols(excel.cab), ds = excel.linhas.filter(function (l) { return passa(l, filtros, excel.cab); }).map(function (l) { return l[mc.venc]; }).filter(function (v) { return !isNaN(diaNum(v)); }).sort(function (a, b) { return diaNum(a) - diaNum(b); });
+      if (ds.length) return { de: ds[0], ate: ds[ds.length - 1] }; }
+    var h = new Date(), ult = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate();
+    return { de: '01/' + p2(h.getMonth() + 1) + '/' + h.getFullYear(), ate: p2(ult) + '/' + p2(h.getMonth() + 1) + '/' + h.getFullYear() };
+  }
+  async function statusMov() {
+    if (!extMov()) { busca.st = null; return; }
+    var r = await pedirMov('status', {}, 15000); busca.st = r; desenharBusca(true);
+  }
+  function desenharBusca(soStatus) {
+    var el = $('#vsBusca'); if (!el) return;
+    var v = extMov(), st = busca.st, pronto = v && st && st.ok && st.logado;
+    var stTxt = !v ? '<span class="vs-tag ruim">extensão não instalada</span> Instale a extensão (passo a passo abaixo) e recarregue a página (Ctrl+F5).'
+      : !st ? '<span class="vs-tag">conferindo…</span>'
+      : !st.ok ? '<span class="vs-tag ruim">erro</span> ' + esc(st.erro || '')
+      : !st.aba ? '<span class="vs-tag ruim">Sicoob fechado</span> Abra o Sicoob neste Chrome e entre pelo QR Code. <a class="btn ghost peq" href="https://ib.sicoob.com.br/sicoobnet/ib/" target="_blank" rel="noopener">Abrir o Sicoob</a>'
+      : st.situacao === 'semExtensaoSicoob' ? '<span class="vs-tag ruim">Chrome errado</span> Este Chrome não tem a extensão de segurança do Sicoob. Use o Chrome em que você entra no Sicoob.'
+      : !st.logado ? '<span class="vs-tag ruim">Sicoob sem login</span> Entre no Sicoob pelo QR Code no celular.'
+      : '<span class="vs-tag ok">pronto</span> Extensão ' + esc(v) + ' · Sicoob logado.';
+    if (soStatus && $('#vsBuscaSt')) { $('#vsBuscaSt').innerHTML = stTxt; var b0 = $('#vsBuscar'); if (b0 && !busca.rodando) b0.disabled = !pronto; return; }
+    var pp = periodoPadrao(), de = ($('#vsBDe') && $('#vsBDe').value) || isoDeBR(pp.de), ate = ($('#vsBAte') && $('#vsBAte').value) || isoDeBR(pp.ate), emp = ($('#vsBEmp') && $('#vsBEmp').value) || 'WISECOOP';
+    el.innerHTML = '<h3 style="margin:14px 0 6px">Buscar no Sicoob (automático)</h3>' +
+      '<p class="vs-dica" style="margin-top:0">Escolha o período dos <b>vencimentos</b> dos boletos. A extensão consulta e exporta sozinha, no Sicoob já logado, a Entrada, a Liquidação e baixa, o Vencido, o A vencer e a Prorrogação, cada um com o período certo, e anexa aqui. Só consulta e exporta: não mexe em nenhum boleto.</p>' +
+      '<div class="vs-linha"><div class="field"><label for="vsBDe">Vencimentos de</label><input type="date" id="vsBDe" value="' + esc(de) + '"></div>' +
+      '<div class="field"><label for="vsBAte">até</label><input type="date" id="vsBAte" value="' + esc(ate) + '"></div>' +
+      '<div class="field"><label for="vsBEmp">Empresa no Sicoob</label><select id="vsBEmp">' + EMPRESAS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === emp ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="vs-linha" style="margin-top:10px"><button class="btn" id="vsBuscar"' + (pronto && !busca.rodando ? '' : ' disabled') + '>' + (busca.rodando ? 'Buscando…' : 'Buscar no Sicoob') + '</button>' +
+      (busca.rodando ? '<button class="btn ghost" id="vsBParar">Parar</button>' : '') + '<button class="btn ghost peq" id="vsBConf">Conferir de novo</button><span class="vs-dica" id="vsBuscaSt">' + stTxt + '</span></div>' +
+      (busca.log.length ? '<div class="vs-rolagem" style="margin-top:10px"><table class="vs-tabela"><thead><tr><th>Tipo consulta</th><th>Período</th><th>Resultado</th><th>Tempo</th></tr></thead><tbody>' +
+        busca.log.map(function (l) { return '<tr><td><b>' + esc(l.tipo) + '</b></td><td>' + esc(l.de + ' a ' + l.ate) + '</td><td><span class="vs-tag ' + l.nivel + '">' + esc(l.res) + '</span>' + (l.det ? ' <small class="muted">' + esc(l.det) + '</small>' : '') + '</td><td>' + esc(l.tempo || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+      '<details class="vs-inst" style="margin-top:10px"' + (v ? '' : ' open') + '><summary><b>Como instalar a extensão (só na primeira vez)</b></summary><ol>' +
+        '<li>Use o <b>Chrome em que você entra no Sicoob</b> (o que tem a extensão de segurança do Sicoob).</li>' +
+        '<li>Clique em <button type="button" class="btn ghost peq" id="vsExtSalvar">📁 Salvar a extensão no computador</button> e escolha onde guardar (ex.: Documentos). A plataforma cria lá a pasta <b>plataforma-sicoob</b>. <span class="vs-dica" id="vsExtSalvarMsg"></span><br><small class="muted">Se o botão não funcionar: <a href="extensao-sicoob-planilhas.zip" download>baixe o .zip</a> e descompacte numa pasta fixa.</small></li>' +
+        '<li>Clique em <button type="button" class="btn ghost peq" id="vsExtCopiar">📋 Copiar o endereço das extensões</button>, abra uma aba nova (Ctrl+T), cole (Ctrl+V) e aperte Enter. Ligue o <b>Modo do desenvolvedor</b> (chavinha no canto de cima, à direita). <span class="vs-dica" id="vsExtCopiarMsg"></span></li>' +
+        '<li>Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>plataforma-sicoob</b>. Deve aparecer <b>Plataforma – Sicoob (planilhas)</b>.</li>' +
+        '<li>Volte aqui e aperte <b>Ctrl+F5</b>. O status acima fica <b>pronto</b> quando o Sicoob estiver logado.</li></ol></details>';
+    if ($('#vsBuscar')) $('#vsBuscar').onclick = buscarNoSicoob;
+    if ($('#vsBParar')) $('#vsBParar').onclick = function () { busca.parar = true; this.disabled = true; };
+    $('#vsBConf').onclick = function () { busca.st = null; desenharBusca(true); statusMov(); };
+    $('#vsExtCopiar').onclick = function () { var m = $('#vsExtCopiarMsg'); navigator.clipboard.writeText('chrome://extensions').then(function () { m.textContent = '✔ Copiado.'; }, function () { m.textContent = 'Digite chrome://extensions na barra de endereço.'; }); };
+    $('#vsExtSalvar').onclick = salvarExtMov;
+  }
+  async function salvarExtMov() {
+    var m = $('#vsExtSalvarMsg');
+    if (!window.showDirectoryPicker) { m.textContent = 'Seu navegador não permite criar pastas: use o link do .zip.'; return; }
+    try {
+      var destino = await window.showDirectoryPicker({ id: 'extensao-sicoob', mode: 'readwrite', startIn: 'documents' });
+      m.textContent = 'Salvando…';
+      var pasta = await destino.getDirectoryHandle('plataforma-sicoob', { create: true });
+      for (var nome of ['manifest.json', 'background.js', 'ponte.js', 'icone.png']) {
+        var r = await fetch('extensao-mov/' + nome + '?v=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('não consegui baixar ' + nome);
+        var fh = await pasta.getFileHandle(nome, { create: true }), w = await fh.createWritable(); await w.write(await r.blob()); await w.close();
+      }
+      m.innerHTML = '✔ Pasta <b>plataforma-sicoob</b> criada em "' + esc(destino.name) + '". Agora siga os passos 3 e 4.';
+    } catch (e) { m.textContent = e && e.name === 'AbortError' ? '' : 'Não consegui salvar: ' + e.message; }
+  }
+  async function buscarNoSicoob() {
+    var de = brDeIso($('#vsBDe').value), ate = brDeIso($('#vsBAte').value), emp = $('#vsBEmp').value;
+    if (!de || !ate || diaNum(de) > diaNum(ate)) return toast('Escolha o período: a data inicial antes da final.');
+    var per = periodosSugeridos([de, ate]), ordem = ['entrada', 'liquidacao', 'vencido', 'avencer', 'prorrogacao'];
+    busca = { rodando: true, parar: false, st: busca.st, log: ordem.map(function (t) { return { t: t, tipo: TIPOS_MOV[t], de: per[t].de, ate: per[t].ate, res: 'na fila', nivel: '' }; }) };
+    desenharBusca();
+    var novos = [];
+    for (var i = 0; i < ordem.length; i++) {
+      var l = busca.log[i];
+      if (busca.parar) { l.res = 'não feito (parado)'; l.nivel = 'meio'; continue; }
+      l.res = 'consultando e exportando…'; l.nivel = ''; desenharBusca();
+      var t0 = Date.now(), r = await pedirMov('consulta', { tipo: TIPO_COD[l.t], de: l.de, ate: l.ate, empresa: emp }, 300000);
+      l.tempo = Math.round((Date.now() - t0) / 1000) + ' s';
+      if (!r.ok) {
+        l.res = 'erro'; l.nivel = 'ruim'; l.det = r.erro || '';
+        if (r.motivo === 'login' || r.motivo === 'aba' || r.motivo === 'seguranca') { busca.parar = true; for (var j = i + 1; j < ordem.length; j++) { busca.log[j].res = 'não feito'; busca.log[j].nivel = 'meio'; } break; }
+        continue;
+      }
+      if (r.vazio) { var vz = { arquivo: '(nenhum boleto no Sicoob)', tipo: l.t, de: l.de, ate: l.ate, conta: '', boletos: [] }; sicArqs = sicArqs.filter(function (x) { return x.tipo !== l.t; }).concat([vz]); l.res = '0 boletos'; l.nivel = 'ok'; l.det = 'o Sicoob não tem boletos nesse período'; continue; }
+      try {
+        var bin = atob(r.b64), u = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+        var pl = lerMovimentacao(u, r.nome);
+        if (pl.tipo !== l.t) throw new Error('o Sicoob devolveu a planilha de ' + (TIPOS_MOV[pl.tipo] || pl.tipo));
+        sicArqs = sicArqs.filter(function (x) { return x.tipo !== pl.tipo; }).concat([pl]);
+        l.res = pl.boletos.length.toLocaleString('pt-BR') + ' boletos'; l.nivel = 'ok'; l.det = r.nome + ' · ' + (r.paginas || 1) + ' página(s) no Sicoob';
+        novos.push(l.t);
+      } catch (e) { l.res = 'erro ao ler a planilha'; l.nivel = 'ruim'; l.det = e.message; }
+      desenharBusca(); desenharSicoob(); desenharCriar();
+    }
+    busca.rodando = false; desenharBusca(); desenharSicoob(); desenharCriar();
+    var erros = busca.log.filter(function (x) { return x.nivel === 'ruim'; }).length;
+    toast(erros ? 'Busca no Sicoob terminou com ' + erros + ' erro(s): confira a lista.' : 'Planilhas do Sicoob anexadas ✓ Confira e clique em Comparar e criar no Google.');
+  }
+
   async function carregarSicoob(arqs, substituir) {
     var erros = [];
     if (substituir) sicArqs = [];
@@ -910,6 +1021,7 @@
   });
   if (raiz.PLAT && PLAT.marca) { try { PLAT.marca('sicoob', ['wattwise']); } catch (e) { /* nada */ } }
   desenhar();
+  setTimeout(statusMov, 800); setInterval(function () { if (!busca.rodando && $('#vsBusca')) statusMov(); }, 20000);
   // a extensão não é usada por enquanto (comparação por planilhas do Sicoob)
   if (!token()) { $('#vsLista') && ($('#vsLista').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'); return; }
   lerJson('registro.json', []).then(function (a) {
