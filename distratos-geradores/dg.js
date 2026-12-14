@@ -139,11 +139,12 @@
     var cab = (m[0] || []).map(N), ix = function (re) { return cab.findIndex(function (c) { return re.test(c); }); };
     var iI = ix(/^numero instala/), iG = ix(/^gerador$/), iD = ix(/^cnpj\/cpf$|^cnpj|^cpf/), iA = ix(/^data de assinatura/), iO = ix(/^observa/), iR = ix(/^responsavel/);
     if (iI < 0 || iG < 0) throw new Error('Não achei as colunas "Número instalação" e "Gerador". Use o relatório de usinas do sistema da WattWise.');
-    return m.slice(1).filter(function (l) { return D.dig(l[iI]).length >= 9; }).map(function (l) {
+    var iU = ix(/unidade consumidora/), iId = ix(/^id$/);
+    return m.slice(1).filter(function (l) { return String(l[iG] || '').trim(); }).map(function (l) {
       var doc = String(l[iD] || '').trim(), pf = D.dig(doc).length === 11, a = l[iA];
       return { situacao: 'Gerar', pessoa: pf ? 'Pessoa física' : 'Pessoa jurídica', nome: String(l[iG] || '').trim(), documento: pf ? D.fmtCpf(doc) : D.fmtCnpj(doc),
-        instalacao: D.dig(l[iI]), dataContrato: Object.prototype.toString.call(a) === '[object Date]' ? D.dataBR(new Date(a.getTime())) : D.dataBR(String(a || '').slice(0, 10)), obs: [String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
-        id: 'g' + D.dig(l[iI]) };
+        instalacao: D.dig(l[iI]), dataContrato: Object.prototype.toString.call(a) === '[object Date]' ? D.dataBR(new Date(a.getTime())) : D.dataBR(String(a || '').slice(0, 10)), obs: [D.dig(l[iI]).length < 9 ? 'Sem número de instalação no relatório' + (iU >= 0 && l[iU] ? ' (UC ' + l[iU] + ')' : '') : '', String(l[iO] || '').trim(), iR >= 0 && l[iR] ? 'Responsável: ' + String(l[iR]).trim() : ''].filter(Boolean).join(' · '),
+        id: D.dig(l[iI]).length >= 9 ? 'g' + D.dig(l[iI]) : 'r' + (iId >= 0 ? l[iId] : D.dig(doc)) };
     });
   }
 
@@ -299,7 +300,7 @@
     var reg = registro.planilhas && registro.planilhas[tipo];
     corpo.innerHTML = '<div class="card" style="padding:18px">' +
       '<p class="muted" style="margin-top:0">Uma planilha do Google só para o <b>' + esc(D.TIPOS[tipo].nome.toLowerCase()) + '</b>, com uma linha por usina. Preencha o que faltar e clique em <b>Gerar os distratos da planilha</b>: a plataforma gera todos de uma vez (Word e PDF) e marca cada linha como <b>Gerado</b>.</p>' +
-      '<ol class="dg-passos"><li><b>Situação</b>: “Gerar” para entrar na próxima geração; “Não gerar” para pular.</li><li><b>Tipo de pessoa</b>: Pessoa jurídica ou Pessoa física. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) são obrigatórias e ficam amarelas enquanto estiverem vazias.</li><li>Datas no formato <b>dd/mm/aaaa</b>. Se a <b>Data do distrato</b> ficar vazia, vale a data do dia em que gerar.</li><li>A coluna <b>O que falta</b> é preenchida pela plataforma ao gerar.</li></ol>' +
+      '<ol class="dg-passos"><li><b>Situação</b>: “Gerar” ou “Falta dado” entram na próxima geração (as que ainda tiverem dado faltando continuam como “Falta dado”); “Não gerar” pula a linha.</li><li><b>Tipo de pessoa</b>: Pessoa jurídica ou Pessoa física. Para pessoa física, as colunas roxas (RG, nacionalidade, estado civil, profissão e gênero) são obrigatórias e ficam amarelas enquanto estiverem vazias.</li><li>Datas no formato <b>dd/mm/aaaa</b>. Se a <b>Data do distrato</b> ficar vazia, vale a data do dia em que gerar.</li><li>A coluna <b>O que falta</b> é preenchida pela plataforma ao gerar.</li></ol>' +
       (reg ? '<div class="pc-acoes" style="margin-top:12px"><a class="btn" href="' + esc(reg.link) + '" target="_blank" rel="noopener">Abrir a planilha</a><button class="btn" id="dgGerarTodos">Gerar os distratos da planilha</button>' +
           '<button class="btn ghost" id="dgCep">Completar endereços pelo CEP</button><label class="btn ghost" style="cursor:pointer">Acrescentar usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>'
         : '<div class="pc-acoes" style="margin-top:12px"><button class="btn" id="dgCriar">Criar a planilha do Google</button><label class="btn ghost" style="cursor:pointer">Criar já com as usinas do relatório (.xlsx)<input type="file" id="dgRel" accept=".xlsx,.xls" hidden></label></div>') +
@@ -322,7 +323,8 @@
           montar(tipo); toast('Planilha criada com ' + novas.length + ' usina(s) ✓'); return;
         }
         var pl = await lerPlanilha(tipo), ja = {}; pl.linhas.forEach(function (l) { ja[D.dig(l.instalacao)] = 1; });
-        var add = novas.filter(function (n) { return !ja[n.instalacao]; });
+        pl.linhas.forEach(function (l) { if (l.id) ja[l.id] = 1; });
+        var add = novas.filter(function (n) { return !(n.instalacao ? ja[n.instalacao] : ja[n.id]); });
         if (add.length) await api('POST', '/' + pl.reg.id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: add.map(function (d) { return linhaDe(tipo, d); }) });
         msg(add.length ? add.length + ' usina(s) acrescentada(s) ✓ (' + (novas.length - add.length) + ' já estavam na planilha).' : 'Todas as usinas do relatório já estavam na planilha.', 'ok');
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
@@ -343,7 +345,7 @@
     if ($('#dgGerarTodos')) $('#dgGerarTodos').onclick = async function () {
       if (!precisaG()) return; var b = this; b.disabled = true;
       try {
-        var pl = await lerPlanilha(tipo), fila = pl.linhas.filter(function (l) { return (/^gerar$/i.test(l.situacao) || (!l.situacao && l.nome)) && l.nome; }), zip = new raiz.JSZip(), feitos = 0, faltas = 0, log = [];
+        var pl = await lerPlanilha(tipo), fila = pl.linhas.filter(function (l) { return (/^(gerar|falta dado)$/i.test(l.situacao) || (!l.situacao && l.nome)) && l.nome; }), zip = new raiz.JSZip(), feitos = 0, faltas = 0, log = [];
         if (!fila.length) { msg('Nenhuma linha com Situação “Gerar”.', 'erro'); b.disabled = false; return; }
         var escrever = function (l, k, v) { if (pl.pos[k] >= 0) dadosP.push({ range: "'" + ABA + "'!" + L(pl.pos[k]) + l._linha, values: [[v]] }); }, dadosP = [];
         for (var i = 0; i < fila.length; i++) {
@@ -353,7 +355,7 @@
           var f = D.faltando(tipo, l);
           if (f.length) { faltas++; escrever(l, 'situacao', 'Falta dado'); escrever(l, 'falta', f.join(', ')); log.push([l.nome, 'Falta: ' + f.join(', '), 'ruim']); continue; }
           try {
-            var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.planilhaId === (l.id || 'g' + D.dig(l.instalacao)); })[0] || null;
+            var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.planilhaId === (/^g\d/.test(l.id) || !l.id ? 'g' + D.dig(l.instalacao) : l.id); })[0] || null;
             var r = await gerarEGuardar(tipo, l, null, antigo, { planilhaId: l.id || 'g' + D.dig(l.instalacao) });
             zip.file(r.item.arquivo, r.bytes); feitos++;
             escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo);
