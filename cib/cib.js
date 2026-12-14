@@ -150,7 +150,11 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var painel = $('#painel');
-  var emp = (/(wegen|smartben|wattwise)/.exec(location.hash) || [])[1] || (function () { try { var e = raiz.PLAT && typeof PLAT.espaco === 'function' && PLAT.espaco(); return e && /wattwise/.test(e.id || '') ? 'wattwise' : 'smartben'; } catch (x) { return 'smartben'; } })();
+  // lado WeGen e SmartBen (lado=ws) separado do lado WattWise (lado=ww), como no resto da plataforma
+  var LADO = /[?&]lado=ww/.test(location.search) ? 'ww' : /[?&]lado=ws/.test(location.search) ? 'ws' : '';
+  var DO_LADO = LADO === 'ww' ? ['wattwise'] : LADO === 'ws' ? ['wegen', 'smartben'] : ['wegen', 'smartben', 'wattwise'];
+  var emp0 = (/(wegen|smartben|wattwise)/.exec(location.hash) || [])[1];
+  var emp = (emp0 && DO_LADO.indexOf(emp0) >= 0 && emp0) || (LADO ? DO_LADO[DO_LADO.length > 1 ? 1 : 0] : null) || (function () { try { var e = raiz.PLAT && typeof PLAT.espaco === 'function' && PLAT.espaco(); return e && /wattwise/.test(e.id || '') ? 'wattwise' : 'smartben'; } catch (x) { return 'smartben'; } })();
   var registro = {}, lido = null, res = null, ocupado = false;
   function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5000); }
   function quem() { return (raiz.PLAT && PLAT.usuario && PLAT.usuario.nome) || 'equipe'; }
@@ -385,10 +389,12 @@
     desenharPlanilha();
   }
 
+  document.querySelectorAll('.vs-abas [data-emp]').forEach(function (b) { if (DO_LADO.indexOf(b.dataset.emp) < 0) b.remove(); });
+  if (DO_LADO.length < 2) { var ab = $('.vs-abas'); if (ab) ab.hidden = true; }
   document.querySelectorAll('.vs-abas [data-emp]').forEach(function (b) {
     b.onclick = function () { if (ocupado) return; emp = b.dataset.emp; lido = null; res = null; history.replaceState(null, '', '#' + emp); desenhar(); carregarResumo(); };
   });
-  if (raiz.PLAT && PLAT.marca) { try { PLAT.marca('cib', ['wegen', 'smartben', 'wattwise']); } catch (e) { /* nada */ } }
+  if (raiz.PLAT && PLAT.marca) { try { PLAT.marca(LADO === 'ww' ? 'cib' : 'cib-ws', DO_LADO); } catch (e) { /* nada */ } }
   desenhar();
   if (!token()) { $('#cPlan').innerHTML = '<p class="note"><b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.</p>'; return; }
   lerRegistro().then(function (a) { registro = a.valor || {}; desenhar(); carregarResumo(); })
