@@ -238,6 +238,7 @@
     var p = await api('POST', '', { properties: { title: 'CIB dos Geradores – ' + EMP[emp].nome, locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
       sheets: [{ properties: { title: ABA, gridProperties: { rowCount: nlin, columnCount: ncol, frozenRowCount: 1, frozenColumnCount: 1 } } }] });
     var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId;
+    try { if (window.PLAT && PLAT.google && PLAT.google.abrirParaTodos) await PLAT.google.abrirParaTodos(id); } catch (e) { console.warn(e); }
     await api('PUT', '/' + id + '/values/' + intervalo('A1') + '?valueInputOption=RAW', { values: [COLUNAS].concat(dados.usinas.map(linhaDe)) });
     await api('POST', '/' + id + ':batchUpdate', { requests: pedidosFormato(sid, nlin) });
     return { id: id, sid: sid, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };

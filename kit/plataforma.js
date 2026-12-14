@@ -348,6 +348,15 @@
       conectarDrive: function () { return tokenDrive(true); },
       enviarDrive: enviarDrive,
       lixeiraDrive: async function (id) { var t = await tokenDrive(); var r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?supportsAllDrives=true', { method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); if (!r.ok) throw new Error('Google Drive: ' + r.status); },
+      /** deixa a planilha/arquivo aberto para qualquer pessoa com o link, como editor (regra da Daniela: planilhas sempre abertas) */
+      abrirParaTodos: async function (id) {
+        if (!(tokDrive && Date.now() < driveAte) || !(tokenAtual && Date.now() < validoAte)) lerG();
+        var tentar = async function (t) { return fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '/permissions?supportsAllDrives=true', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'writer', type: 'anyone', allowFileDiscovery: false }) }); };
+        var t = (tokDrive && Date.now() < driveAte) ? tokDrive : tokenAtual, r = t ? await tentar(t) : { ok: false, status: 401 };
+        if (!r.ok && (r.status === 401 || r.status === 403)) r = await tentar(await tokenDrive());
+        if (!r.ok) throw new Error('Não consegui abrir a planilha para todos (Google Drive ' + r.status + '). Abra em Compartilhar → Qualquer pessoa com o link → Editor.');
+        return true;
+      },
       entrar: function () { return token(true); },
       /** conecta indo para a página do Google e voltando (funciona mesmo quando o navegador atrapalha a janela do Google) */
       entrarPelaPagina: function () { try { global.top.location.href = urlGoogle(clientId); } catch (e) { location.href = urlGoogle(clientId); } },

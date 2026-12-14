@@ -135,9 +135,12 @@
       sheets: [{ properties: { title: ABA, gridProperties: { rowCount: nlin, columnCount: cols.length, frozenRowCount: 1, frozenColumnCount: 3 } } }] });
     var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId;
     await api('POST', '/' + id + ':batchUpdate', { requests: pedidos(sid, nlin) });
+    await abrirParaTodos(id);
     await api('PUT', '/' + id + '/values/' + encodeURIComponent("'" + ABA + "'!A1") + '?valueInputOption=RAW', { values: [cols.map(function (c) { return c[1]; })].concat(linhas.map(function (d) { return linhaCom(cols, d); })) });
     return { id: id, link: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
   }
+
+  async function abrirParaTodos(id) { try { await G().abrirParaTodos(id); } catch (e) { toast(e.message); } }
 
   /* ---------- planilha de distratos gerados (registro): todo distrato gerado vira uma linha; editar atualiza; excluir tira ---------- */
   async function garantirRegistro(tipo) {

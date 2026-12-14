@@ -403,6 +403,7 @@
     var p = await api('POST', '', { properties: { title: nome, locale: 'pt_BR', timeZone: 'America/Sao_Paulo' },
       sheets: [{ properties: { title: ABA, gridProperties: { rowCount: Math.max(nlin + 10, 50), columnCount: ncol, frozenRowCount: 1, frozenColumnCount: 3 } } }] });
     var id = p.spreadsheetId, sid = p.sheets[0].properties.sheetId, todas = [dados.cab].concat(dados.linhas);
+    try { if (window.PLAT && PLAT.google && PLAT.google.abrirParaTodos) await PLAT.google.abrirParaTodos(id); } catch (e) { console.warn(e); }
     for (var i = 0; i < todas.length; i += 2000) {
       await api('PUT', '/' + id + '/values/' + intervalo('A' + (i + 1)) + '?valueInputOption=RAW', { values: todas.slice(i, i + 2000) });
     }
