@@ -856,9 +856,9 @@
       return ps.map(function (p) {
         var l = links && links[p.id], tem = !!(l && l.url);
         return '<div class="c"><span class="i">' + ICONE_PLANILHA + '</span>' +
-          '<div class="t"><small>Antes de começar</small><strong>Preencha a planilha ' + esc(p.nome) + '</strong><span>' + esc(p.dica || '') + '</span></div>' +
+          '<div class="t"><small>' + esc(p.rotulo || 'Antes de começar') + '</small><strong>' + esc(p.titulo || ('Preencha a planilha ' + p.nome)) + '</strong><span>' + esc(p.dica || '') + '</span></div>' +
           '<div class="a">' +
-          (tem ? '<a class="b" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + ICONE_PLANILHA + 'Abrir planilha</a>'
+          (tem ? '<a class="b" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + ICONE_PLANILHA + 'Abrir planilha</a>' + (p.pdf && /docs\.google\.com\/spreadsheets\/d\//.test(l.url) ? '<a class="b" style="background:#fff;color:#1e874b" href="' + esc(l.url.replace(/\/(edit|view).*$/, '') + '/export?format=pdf&portrait=false&fitw=true&gridlines=false') + '" target="_blank" rel="noopener">Baixar em PDF</a>' : '')
                : (links ? (ehAdmin() ? '<button class="b" type="button" data-planilha="' + esc(p.id) + '">Vincular planilha</button>' : '<span class="f">Link ainda não cadastrado. Avise a administradora.</span>') : '<span class="f">Carregando…</span>')) +
           (tem && ehAdmin() ? '<button class="x" type="button" data-planilha="' + esc(p.id) + '">Trocar link</button>' : '') +
           '</div></div>';

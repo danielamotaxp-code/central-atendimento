@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="plataforma"></div>
-  <script src="kit/plataforma.js?v=46"></script>
+  <script src="kit/plataforma.js?v=47"></script>
   <script>
   /* Portal único: um login e um menu com todas as páginas.
      Cada página continua no próprio repositório; aqui só fica o acesso. */
@@ -80,7 +80,7 @@
           google: true, src: '/central-atendimento/contratos/app.html', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'distratos-geradores', nome: 'Distratos de Geradores', descricao: 'Distratos das usinas: sem pendências e 60 dias úteis', marcas: ['wattwise'],
           google: true, src: '/central-atendimento/distratos-geradores/app.html',
-          planilhas: [{ id: 'distratos-geradores-sem', nome: 'DISTRATOS DE GERADORES – SEM PENDÊNCIAS', dica: 'Todos os distratos sem pendências gerados ficam registrados nessa planilha, com todos os dados.' }, { id: 'distratos-geradores-d60', nome: 'DISTRATOS DE GERADORES – 60 DIAS ÚTEIS', dica: 'Todos os distratos de 60 dias úteis gerados ficam registrados nessa planilha, com todos os dados.' }], repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
+          planilhas: [{ id: 'distratos-geradores-sem', nome: 'DISTRATOS DE GERADORES – SEM PENDÊNCIAS', rotulo: 'Registro dos distratos gerados', titulo: 'Planilha DISTRATOS DE GERADORES – SEM PENDÊNCIAS', pdf: true, dica: 'Cada distrato sem pendências gerado entra nela sozinho, com todos os dados. Não precisa preencher.' }, { id: 'distratos-geradores-d60', nome: 'DISTRATOS DE GERADORES – 60 DIAS ÚTEIS', rotulo: 'Registro dos distratos gerados', titulo: 'Planilha DISTRATOS DE GERADORES – 60 DIAS ÚTEIS', pdf: true, dica: 'Cada distrato de 60 dias úteis gerado entra nela sozinho, com todos os dados. Não precisa preencher.' }], repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'cib', nome: 'CIB dos Geradores', descricao: 'CIB de cada gerador para a nota fiscal da usina', marcas: ['wattwise'],
           google: true, src: '/central-atendimento/cib/app.html?lado=ww', repos: [R + 'central-atendimento', R + 'central-atendimento-dados'], usuarios: ['Daniela', 'Paula'] },
         { id: 'cib-ws', nome: 'CIB dos Geradores', descricao: 'CIB de cada gerador para a nota fiscal da usina', marcas: ['wegen', 'smartben'],
