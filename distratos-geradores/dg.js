@@ -238,6 +238,7 @@
     var f = D.faltando(tipo, d); if (f.length) throw new Error('Falta: ' + f.join(', '));
     var w = await gerarWord(tipo, d), nome = D.nomeArquivo(tipo, d), p = D.partes(d.dataDistrato), dir = 'gerados/' + tipo + '/' + p.a + '-' + p2(p.m) + '/';
     var caminho = dir + nome, base = caminho.replace(/\.docx$/, '');
+    if (!antigo) antigo = (registro.gerados || []).filter(function (x) { return x.caminho === caminho; })[0] || null; // gerar de novo o mesmo distrato troca o anterior
     await gravar(caminho, w.bytes, 'Distrato de gerador: ' + d.nome);
     var contrato = antigo && antigo.contrato || null;
     if (contratoPdf) { contrato = base + ' - contrato original.pdf'; await gravar(contrato, new Uint8Array(await contratoPdf.arrayBuffer()), 'Contrato original: ' + d.nome); }
@@ -465,7 +466,7 @@
           var pdf = pdfs[x.caminho];
           return '<tr><td><b>' + esc(x.dados.nome) + '</b><br><small class="muted">' + esc(x.dados.documento || '') + '</small></td><td>' + esc(x.dados.instalacao) + '</td><td>' + esc(/f[íi]sica/i.test(x.dados.pessoa || '') ? 'Física' : 'Jurídica') + '</td><td>' + esc(x.dados.dataDistrato || '') + '</td>' +
             '<td><small>' + esc(new Date(x.em).toLocaleDateString('pt-BR')) + ' · ' + esc(x.por || '') + '</small></td><td><div class="pc-acoes-linha">' +
-            '<button class="btn ghost" data-word="' + esc(x.id) + '">Word</button>' + (pdf ? '<button class="btn ghost" data-pdf="' + esc(x.id) + '">PDF</button>' : '<span class="dg-tag espera" title="A automação converte o Word em PDF em cerca de 1 minuto">PDF gerando…</span>') +
+            '<button class="btn ghost" data-word="' + esc(x.id) + '">Word</button>' + '<button class="btn ghost" data-pdf="' + esc(x.id) + '">PDF</button>' +
             (x.contrato ? '<button class="btn ghost" data-contrato="' + esc(x.id) + '">Contrato</button>' : '') +
             (x.naPlanilha ? '' : '<button class="btn ghost" data-plan="' + esc(x.id) + '">Registrar na planilha</button>') + '<button class="btn ghost" data-editar="' + esc(x.id) + '">Editar</button><button class="btn ghost" data-excluir="' + esc(x.id) + '">Excluir</button></div></td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted">' + (lista.length ? 'Nada com essa busca.' : 'Nenhum distrato gerado ainda.') + '</p>') + '</div>';
@@ -476,7 +477,7 @@
     corpo.querySelectorAll('[data-plan]').forEach(function (b) { b.onclick = async function () { b.disabled = true; if (await registrarNaPlanilha(tipo, achar(b.dataset.plan))) { toast('Registrado na planilha ✓'); montar(tipo); } else { toast('Conecte o Google no topo da página e tente de novo.'); b.disabled = false; } }; });
     $('#dgAtualiza').onclick = async function () { await carregar(); conferirPdfs(tipo).then(function () { if (st(tipo).aba === 'gerados') montar(tipo); }); };
     corpo.querySelectorAll('[data-word]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.word); try { baixar(await lerBytes(x.caminho), x.arquivo); } catch (e) { toast(e.message); } }; });
-    corpo.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.pdf); try { baixar(await lerBytes(pdfs[x.caminho]), x.arquivo.replace(/\.docx$/, '.pdf'), 'application/pdf'); } catch (e) { toast(e.message); } }; });
+    corpo.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.pdf), c = x.caminho.replace(/\.docx$/, '.pdf'); b.disabled = true; try { var r = await gh('GET', c, null, true); if (r.status === 404) toast('O PDF ainda está sendo feito (leva cerca de 1 minuto depois de gerar). Tente de novo daqui a pouco.'); else if (!r.ok) throw new Error('Não consegui baixar o PDF (' + r.status + ').'); else baixar(new Uint8Array(await r.arrayBuffer()), x.arquivo.replace(/\.docx$/, '.pdf'), 'application/pdf'); } catch (e) { toast(e.message); } b.disabled = false; }; });
     corpo.querySelectorAll('[data-contrato]').forEach(function (b) { b.onclick = async function () { var x = achar(b.dataset.contrato); try { baixar(await lerBytes(x.contrato), x.contrato.split('/').pop(), 'application/pdf'); } catch (e) { toast(e.message); } }; });
     corpo.querySelectorAll('[data-editar]').forEach(function (b) { b.onclick = function () { var x = achar(b.dataset.editar); estado[tipo] = { aba: 'novo', d: Object.assign({}, x.dados), pdf: null, lido: null, editando: x, busca: s.busca }; montar(tipo); }; });
     corpo.querySelectorAll('[data-excluir]').forEach(function (b) {
