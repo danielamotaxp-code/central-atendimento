@@ -474,9 +474,9 @@
   /* ---------- passo 3: mensagem padrão para cada gerador ---------- */
   // modelo único; só os dados de cada gerador mudam: {NOME}, {USINAS}, {DOCUMENTOS}
   var MODELO_PADRAO = {
-    texto: 'Olá, {NOME}! Tudo bem?\n\nAqui é da WattWise / WiseCoop.\n\n*Por que estamos pedindo:* com a Reforma Tributária, a partir de 1º de janeiro de 2027 a nota fiscal (NFS-e) do aluguel da sua usina para a cooperativa passa a ter que informar o *CIB – Cadastro Imobiliário Brasileiro*, que é o “CPF do imóvel” onde a usina está instalada. Sem esse código a nota não pode ser emitida corretamente e o pagamento pode ficar travado.\n\n*Usina(s):*\n{USINAS}\n\n*O que precisamos:*\n{DOCUMENTOS}\n\nPode mandar foto ou PDF por aqui mesmo. Se o terreno não estiver no seu nome (arrendado), por favor nos passe o documento do proprietário ou o nome e o contato dele.\n\nQualquer dúvida, estamos à disposição para ajudar no passo a passo.\n\nObrigada!\nEquipe WattWise',
-    rural: 'Para a usina em área rural, UM destes documentos do terreno:\n• Recibo da última declaração do ITR (o CIB aparece no campo “CIB/NIRF”); ou\n• CCIR – Certificado de Cadastro de Imóvel Rural (Incra); ou\n• Print do portal CNIR com o CIB.\n\n*Como tirar pelo CNIR (gratuito):* entre em cnir.serpro.gov.br com a conta gov.br do dono do terreno → menu *Meus Imóveis* ou *Consultar CAFIR* → aparece o imóvel com o CIB. Se aparecer sem CIB, no próprio CNIR dá para fazer a vinculação Incra/Receita e o CIB é gerado na hora.',
-    urbana: 'Para a usina em área urbana, a *inscrição imobiliária do IPTU* do imóvel (vem impressa no carnê ou na guia do IPTU). Pode ser foto do carnê ou da guia.\n\n*Como tirar:* no site ou no app da prefeitura da cidade, emita a 2ª via do IPTU com o CPF/CNPJ do dono do imóvel; o número da inscrição aparece na guia.'
+    texto: "Olá, {NOME}, tudo bem?\n\nEstamos entrando em contato sobre a sua usina:\n{USINAS}\n\nA partir de janeiro de 2027, com a Reforma Tributária, a nota fiscal do aluguel da usina vai precisar trazer o CIB (Cadastro Imobiliário Brasileiro), que funciona como um “CPF” do terreno onde ela está instalada. Para que as suas notas saiam certinhas e os pagamentos sigam normalmente, estamos reunindo essa informação de todos os nossos geradores.\n\n{DOCUMENTOS}\n\nPode nos enviar por aqui mesmo, em foto ou PDF. Caso o terreno seja arrendado ou esteja no nome de outra pessoa, é só nos passar o documento do proprietário ou o contato dele, que seguimos daqui.\n\nSe surgir qualquer dúvida no caminho, conte com a gente!\n\nAgradecemos a parceria,\nEquipe WattWise",
+    rural: "Como o terreno fica em área rural, você pode nos enviar qualquer um destes documentos: o recibo da última declaração do ITR (o CIB aparece no campo “CIB/NIRF”), o CCIR do Incra ou um print do portal CNIR com o CIB.\n\nSe for mais prático, dá para consultar o CIB de graça: é só entrar em cnir.serpro.gov.br com a conta gov.br do dono do terreno e abrir “Meus Imóveis” ou “Consultar CAFIR”. Se o imóvel aparecer sem CIB, ali mesmo dá para fazer a vinculação e o número é gerado na hora.",
+    urbana: "Como o terreno fica em área urbana, precisamos do número da inscrição imobiliária do IPTU, que vem impresso no carnê ou na guia. Uma foto do carnê já resolve.\n\nSe não tiver o carnê em mãos, dá para emitir a 2ª via do IPTU no site ou no app da prefeitura com o CPF ou CNPJ do dono do imóvel; o número aparece na guia."
   };
   function modelo() { var m = (registro[emp] && registro[emp].modelo) || {}; return { texto: m.texto || MODELO_PADRAO.texto, rural: m.rural || MODELO_PADRAO.rural, urbana: m.urbana || MODELO_PADRAO.urbana }; }
   function dataBR(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
@@ -509,7 +509,7 @@
   }
   function camposDaUsina(g, u) {
     return { nome: titulo(g.nome), tipo: /urbana/i.test(u.area) ? 'urbana' : /rural/i.test(u.area) ? 'rural' : 'ambos',
-      usinas: '• Instalação ' + u.inst + ' – ' + titulo(u.end) + (u.cid ? ' – ' + titulo(u.cid) + '/MG' : '') + (u.cep ? ' – CEP ' + u.cep : '') };
+      usinas: 'Instalação ' + u.inst + ' – ' + titulo(u.end) + (u.cid ? ' – ' + titulo(u.cid) + '/MG' : '') + (u.cep ? ' – CEP ' + u.cep : '') };
   }
   function desenharMensagens() {
     var el = $('#cMsgs'); if (!el) return;
