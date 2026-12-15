@@ -202,7 +202,7 @@
   var DO_LADO = LADO === 'ww' ? ['wattwise'] : LADO === 'ws' ? ['wegen', 'smartben'] : ['wegen', 'smartben', 'wattwise'];
   var emp0 = (/(wegen|smartben|wattwise)/.exec(location.hash) || [])[1];
   var emp = (emp0 && DO_LADO.indexOf(emp0) >= 0 && emp0) || (LADO ? DO_LADO[DO_LADO.length > 1 ? 1 : 0] : null) || (function () { try { var e = raiz.PLAT && typeof PLAT.espaco === 'function' && PLAT.espaco(); return e && /wattwise/.test(e.id || '') ? 'wattwise' : 'smartben'; } catch (x) { return 'smartben'; } })();
-  var registro = {}, lido = null, res = null, ocupado = false, valsCache = null, filtroMsg = { q: '', so: 'pendentes' };
+  var registro = {}, lido = null, res = null, ocupado = false, valsCache = null;
   function toast(m) { var t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 5000); }
   function quem() { return (raiz.PLAT && PLAT.usuario && PLAT.usuario.nome) || 'equipe'; }
   function p2(n) { return ('0' + n).slice(-2); }
@@ -383,7 +383,7 @@
         '<details class="cib-det"><summary>Onde pegar essa planilha?</summary><div class="vs-dica">' + ondePegar() + '</div></details>' +
         '<div class="vs-linha" style="margin-top:10px"><input type="file" id="cArq" accept=".xlsx,.xls,.csv"></div><div id="cLido"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilha (Google e Excel)</h2><div id="cPlan"></div></div></section>' +
-      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Mensagem para cada gerador</h2><p class="vs-dica">Uma mensagem padrão, já preenchida com os dados de cada gerador (nome, usinas, endereço e o documento certo para usina rural ou urbana). Copie ou abra no WhatsApp e, depois de enviar, marque como solicitado: a planilha registra o contato e a data.</p><div id="cMsgs"></div></div></section>' +
+      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Mensagem para cada gerador</h2><p class="vs-dica">Escolha o gerador (qualquer uma das usinas da planilha) ou preencha os dados à mão. A mensagem padrão sai pronta com os dados dele: por que pedimos, o que precisamos e como tirar. Copie e envie; depois, se quiser, marque como solicitado na planilha.</p><div id="cMsgs"></div></div></section>' +
       tutorial();
     $('#cArq').onchange = function () { var f = this.files[0]; this.value = ''; if (f) lerArquivo(f); };
     desenharLido(); desenharPlanilha(); desenharMensagens();
@@ -472,13 +472,13 @@
     desenharPlanilha(); desenharMensagens();
   }
   /* ---------- passo 3: mensagem padrão para cada gerador ---------- */
-  // modelo único; só os dados de cada gerador mudam: {NOME}, {USINAS}, {DOCUMENTOS}, {PRAZO}
+  // modelo único; só os dados de cada gerador mudam: {NOME}, {USINAS}, {DOCUMENTOS}
   var MODELO_PADRAO = {
-    texto: 'Olá, {NOME}! Tudo bem?\n\nAqui é da WattWise / WiseCoop.\n\n*Por que estamos pedindo:* com a Reforma Tributária, a partir de 1º de janeiro de 2027 a nota fiscal (NFS-e) do aluguel da sua usina para a cooperativa passa a ter que informar o *CIB – Cadastro Imobiliário Brasileiro*, que é o “CPF do imóvel” onde a usina está instalada. Sem esse código a nota não pode ser emitida corretamente e o pagamento pode ficar travado.\n\n*Usina(s):*\n{USINAS}\n\n*O que precisamos:*\n{DOCUMENTOS}\n\nPode mandar foto ou PDF por aqui mesmo. Se o terreno não estiver no seu nome (arrendado), por favor nos passe o documento do proprietário ou o nome e o contato dele.\n\nPedimos o retorno até *{PRAZO}*. Qualquer dúvida, estamos à disposição para ajudar no passo a passo.\n\nObrigada!\nEquipe WattWise',
+    texto: 'Olá, {NOME}! Tudo bem?\n\nAqui é da WattWise / WiseCoop.\n\n*Por que estamos pedindo:* com a Reforma Tributária, a partir de 1º de janeiro de 2027 a nota fiscal (NFS-e) do aluguel da sua usina para a cooperativa passa a ter que informar o *CIB – Cadastro Imobiliário Brasileiro*, que é o “CPF do imóvel” onde a usina está instalada. Sem esse código a nota não pode ser emitida corretamente e o pagamento pode ficar travado.\n\n*Usina(s):*\n{USINAS}\n\n*O que precisamos:*\n{DOCUMENTOS}\n\nPode mandar foto ou PDF por aqui mesmo. Se o terreno não estiver no seu nome (arrendado), por favor nos passe o documento do proprietário ou o nome e o contato dele.\n\nQualquer dúvida, estamos à disposição para ajudar no passo a passo.\n\nObrigada!\nEquipe WattWise',
     rural: 'Para a usina em área rural, UM destes documentos do terreno:\n• Recibo da última declaração do ITR (o CIB aparece no campo “CIB/NIRF”); ou\n• CCIR – Certificado de Cadastro de Imóvel Rural (Incra); ou\n• Print do portal CNIR com o CIB.\n\n*Como tirar pelo CNIR (gratuito):* entre em cnir.serpro.gov.br com a conta gov.br do dono do terreno → menu *Meus Imóveis* ou *Consultar CAFIR* → aparece o imóvel com o CIB. Se aparecer sem CIB, no próprio CNIR dá para fazer a vinculação Incra/Receita e o CIB é gerado na hora.',
     urbana: 'Para a usina em área urbana, a *inscrição imobiliária do IPTU* do imóvel (vem impressa no carnê ou na guia do IPTU). Pode ser foto do carnê ou da guia.\n\n*Como tirar:* no site ou no app da prefeitura da cidade, emita a 2ª via do IPTU com o CPF/CNPJ do dono do imóvel; o número da inscrição aparece na guia.'
   };
-  function modelo() { var m = (registro[emp] && registro[emp].modelo) || {}; return { texto: m.texto || MODELO_PADRAO.texto, rural: m.rural || MODELO_PADRAO.rural, urbana: m.urbana || MODELO_PADRAO.urbana, prazo: m.prazo || '' }; }
+  function modelo() { var m = (registro[emp] && registro[emp].modelo) || {}; return { texto: m.texto || MODELO_PADRAO.texto, rural: m.rural || MODELO_PADRAO.rural, urbana: m.urbana || MODELO_PADRAO.urbana }; }
   function dataBR(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
   // geradores da planilha: um por CPF/CNPJ (ou nome), com todas as usinas dele
   function geradoresDaPlanilha(valores) {
@@ -495,81 +495,88 @@
     return { lista: ordem.map(function (k) { return por[k]; }), I: I };
   }
   function titulo(s) { return String(s || '').toLowerCase().replace(/(^|[\s\/(-])([a-zà-ú])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
-  function mensagemDe(g, m) {
-    var temR = g.usinas.some(function (u) { return /rural/i.test(u.area); }), temU = g.usinas.some(function (u) { return /urbana/i.test(u.area); });
-    var docs = temR && temU ? m.rural + '\n\n' + m.urbana : temU ? m.urbana : temR ? m.rural : m.rural + '\n\n' + m.urbana;
-    var usinas = g.usinas.filter(function (u) { return !u.cib; }).map(function (u) { return '• Instalação ' + u.inst + ' – ' + titulo(u.end) + (u.cid ? ' – ' + titulo(u.cid) + '/MG' : '') + (u.area ? ' (área ' + u.area.toLowerCase() + ')' : ''); }).join('\n');
-    var nome = titulo(g.nome);
-    return m.texto.replace(/\{NOME\}/g, nome).replace(/\{USINAS\}/g, usinas).replace(/\{DOCUMENTOS\}/g, docs).replace(/\{PRAZO\}/g, dataBR(m.prazo) || '[defina o prazo acima]');
+  function mensagem(c, m) {
+    var docs = c.tipo === 'urbana' ? m.urbana : c.tipo === 'ambos' ? m.rural + '\n\n' + m.urbana : m.rural;
+    return m.texto.replace(/\{NOME\}/g, c.nome || '[nome do gerador]').replace(/\{USINAS\}/g, c.usinas || '[usina(s)]').replace(/\{DOCUMENTOS\}/g, docs);
+  }
+  var msgEstado = { sel: '', nome: '', usinas: '', tipo: 'rural' };
+  // uma opção por usina da planilha (todas as 78), mais o preenchimento manual
+  function usinasDaPlanilha(valores) {
+    var G0 = geradoresDaPlanilha(valores), out = [];
+    G0.lista.forEach(function (g) { g.usinas.forEach(function (u) { out.push({ g: g, u: u }); }); });
+    out.sort(function (a, b) { return N(a.g.nome).localeCompare(N(b.g.nome)) || a.u.inst.localeCompare(b.u.inst); });
+    return { lista: out, I: G0.I };
+  }
+  function camposDaUsina(g, u) {
+    return { nome: titulo(g.nome), tipo: /urbana/i.test(u.area) ? 'urbana' : /rural/i.test(u.area) ? 'rural' : 'ambos',
+      usinas: '• Instalação ' + u.inst + ' – ' + titulo(u.end) + (u.cid ? ' – ' + titulo(u.cid) + '/MG' : '') + (u.cep ? ' – CEP ' + u.cep : '') };
   }
   function desenharMensagens() {
     var el = $('#cMsgs'); if (!el) return;
     var reg = registro[emp];
     if (!reg) { el.innerHTML = '<p class="vs-dica">Primeiro crie a planilha no passo 1.</p>'; return; }
-    if (!googleOk()) { el.innerHTML = '<p class="note">Conecte o Google (botão no topo da página) para montar as mensagens.</p>'; return; }
+    if (!googleOk()) { el.innerHTML = '<p class="note">Conecte o Google (botão no topo da página) para escolher os geradores da planilha.</p>'; return; }
     if (!valsCache) { el.innerHTML = '<p class="vs-dica">Lendo a planilha…</p>'; return; }
-    var m = modelo(), G0 = geradoresDaPlanilha(valsCache), todos = G0.lista;
-    var pend = function (g) { return g.usinas.some(function (u) { return !u.cib; }); };
-    var solic = function (g) { return g.usinas.every(function (u) { return u.cib || /^(Solicitado ao gerador|Gerador respondeu)$/.test(u.cont); }); };
-    var q = N(filtroMsg.q), lista = todos.filter(function (g) {
-      if (q && N(g.nome + ' ' + g.doc + ' ' + g.usinas.map(function (u) { return u.inst + ' ' + u.cid; }).join(' ')).indexOf(q) < 0) return false;
-      if (filtroMsg.so === 'pendentes') return pend(g) && !solic(g);
-      if (filtroMsg.so === 'solicitados') return pend(g) && solic(g);
-      return true;
-    });
-    var nPend = todos.filter(function (g) { return pend(g) && !solic(g); }).length, nSol = todos.filter(function (g) { return pend(g) && solic(g); }).length;
+    var m = modelo(), U = usinasDaPlanilha(valsCache), e = msgEstado;
+    var opt = function (v, t) { return '<option value="' + esc(v) + '"' + (e.sel === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
     el.innerHTML =
-      '<details class="cib-det"' + (m.prazo ? '' : ' open') + '><summary>Mensagem padrão (editar o texto e o prazo)</summary>' +
-        '<p class="vs-dica">Os campos entre chaves são trocados pelos dados de cada gerador: <b>{NOME}</b>, <b>{USINAS}</b> (instalação, endereço e cidade de cada usina sem CIB), <b>{DOCUMENTOS}</b> (o texto de rural, de urbana ou os dois, conforme as usinas do gerador) e <b>{PRAZO}</b>.</p>' +
-        '<label class="vs-dica"><b>Prazo para o gerador responder</b> <input type="date" id="mPrazo" value="' + esc(m.prazo) + '"></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>Mensagem</b><textarea id="mTexto" rows="14" style="width:100%">' + esc(m.texto) + '</textarea></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – usina rural</b><textarea id="mRural" rows="7" style="width:100%">' + esc(m.rural) + '</textarea></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – usina urbana</b><textarea id="mUrbana" rows="5" style="width:100%">' + esc(m.urbana) + '</textarea></label>' +
+      '<label class="vs-dica" style="display:block"><b>Gerador / usina</b> (' + U.lista.length + ' na planilha)<br><select id="mSel" style="width:100%;margin-top:4px">' +
+        opt('', 'Escolha um gerador…') + opt('manual', '✎ Preencher os dados manualmente') +
+        U.lista.map(function (x, i) { var u = x.u, st = u.cib ? ' · CIB ✓' : /Solicitado|respondeu/.test(u.cont) ? ' · solicitado' + (u.data ? ' em ' + u.data : '') : ''; return opt(String(i), titulo(x.g.nome) + ' – instalação ' + u.inst + (u.cid ? ' – ' + titulo(u.cid) : '') + st); }).join('') +
+      '</select></label>' +
+      (e.sel === '' ? '' :
+      '<div class="cib-quadro" style="margin-top:12px">' +
+        '<label class="vs-dica" style="display:block"><b>Nome do gerador</b><input id="mNome" value="' + esc(e.nome) + '" style="width:100%;margin-top:4px"></label>' +
+        '<label class="vs-dica" style="display:block;margin-top:8px"><b>Usina(s)</b> (instalação e endereço; uma por linha)<textarea id="mUsinas" rows="3" style="width:100%">' + esc(e.usinas) + '</textarea></label>' +
+        '<label class="vs-dica" style="display:block;margin-top:8px"><b>Terreno da usina</b><br><select id="mTipo" style="margin-top:4px">' +
+          ['rural', 'urbana', 'ambos'].map(function (t) { return '<option value="' + t + '"' + (e.tipo === t ? ' selected' : '') + '>' + { rural: 'Rural (pede ITR, CCIR ou CNIR)', urbana: 'Urbano (pede a inscrição do IPTU)', ambos: 'Não sei / os dois (pede os dois)' }[t] + '</option>'; }).join('') + '</select></label>' +
+        '<p class="vs-dica" style="margin:12px 0 4px"><b>Mensagem</b></p><pre class="cib-msg" id="mPrev">' + esc(mensagem(e, m)) + '</pre>' +
+        '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="mCopiar">Copiar mensagem</button>' + (e.sel !== 'manual' ? '<button class="btn ghost" id="mMarcar">Marcar como solicitado na planilha</button>' : '') + '<span class="vs-dica" id="mMsg2"></span></div>' +
+      '</div>') +
+      '<details class="cib-det" style="margin-top:14px"><summary>Editar a mensagem padrão</summary>' +
+        '<p class="vs-dica">Os campos entre chaves são trocados pelos dados escolhidos acima: <b>{NOME}</b>, <b>{USINAS}</b> e <b>{DOCUMENTOS}</b> (o texto de rural, de urbano ou os dois, conforme o terreno).</p>' +
+        '<label class="vs-dica" style="display:block"><b>Mensagem</b><textarea id="mTexto" rows="14" style="width:100%">' + esc(m.texto) + '</textarea></label>' +
+        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – terreno rural</b><textarea id="mRural" rows="7" style="width:100%">' + esc(m.rural) + '</textarea></label>' +
+        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – terreno urbano</b><textarea id="mUrbana" rows="5" style="width:100%">' + esc(m.urbana) + '</textarea></label>' +
         '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="mSalvar">Salvar a mensagem padrão</button><button class="btn ghost" id="mPadrao">Voltar ao texto original</button><span class="vs-dica" id="mMsg"></span></div>' +
-      '</details>' +
-      '<div class="vs-linha" style="margin-top:12px"><input type="search" id="mBusca" placeholder="Procurar gerador, CNPJ, instalação ou cidade" value="' + esc(filtroMsg.q) + '" style="flex:1;min-width:220px">' +
-        '<select id="mSo"><option value="pendentes"' + (filtroMsg.so === 'pendentes' ? ' selected' : '') + '>A enviar (' + nPend + ')</option><option value="solicitados"' + (filtroMsg.so === 'solicitados' ? ' selected' : '') + '>Já solicitados (' + nSol + ')</option><option value="todos"' + (filtroMsg.so === 'todos' ? ' selected' : '') + '>Todos (' + todos.length + ')</option></select></div>' +
-      (lista.length ? '' : '<p class="vs-dica">Nenhum gerador neste filtro.</p>') +
-      lista.map(function (g, i) {
-        var txt = mensagemDe(g, m), feito = solic(g) && pend(g), datas = g.usinas.map(function (u) { return u.data; }).filter(Boolean);
-        return '<div class="cib-quadro cib-ger" data-i="' + i + '"><div class="vs-linha" style="justify-content:space-between"><div><b>' + esc(titulo(g.nome)) + '</b> <span class="vs-dica">' + esc(g.doc) + ' · ' + g.usinas.length + ' usina(s)</span>' +
-          (feito ? ' <span class="cib-tag ok">Solicitado' + (datas.length ? ' em ' + esc(datas[0]) : '') + '</span>' : !pend(g) ? ' <span class="cib-tag ok">CIB preenchido</span>' : ' <span class="cib-tag">A enviar</span>') + '</div>' +
-          '<div class="vs-linha"><button class="btn peq" data-a="copiar">Copiar mensagem</button><a class="btn ghost peq" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(txt) + '">Abrir no WhatsApp</a>' +
-          (pend(g) && !feito ? '<button class="btn ghost peq" data-a="marcar">Marcar como solicitado</button>' : '') + '</div></div>' +
-          '<details class="cib-det"><summary>Ver a mensagem</summary><pre class="cib-msg">' + esc(txt) + '</pre></details></div>';
-      }).join('');
-    $('#mBusca').oninput = function () { filtroMsg.q = this.value; var p = this.selectionStart; desenharMensagens(); var b = $('#mBusca'); b.focus(); try { b.setSelectionRange(p, p); } catch (e) { /* */ } };
-    $('#mSo').onchange = function () { filtroMsg.so = this.value; desenharMensagens(); };
+      '</details>';
+    $('#mSel').onchange = function () {
+      var v = this.value; e.sel = v;
+      if (v === 'manual') { e.nome = ''; e.usinas = ''; e.tipo = 'ambos'; }
+      else if (v !== '') { var x = U.lista[Number(v)], c = camposDaUsina(x.g, x.u); e.nome = c.nome; e.usinas = c.usinas; e.tipo = c.tipo; }
+      desenharMensagens();
+    };
+    var prev = function () { $('#mPrev').textContent = mensagem(e, modelo()); };
+    if ($('#mNome')) {
+      $('#mNome').oninput = function () { e.nome = this.value; prev(); };
+      $('#mUsinas').oninput = function () { e.usinas = this.value; prev(); };
+      $('#mTipo').onchange = function () { e.tipo = this.value; prev(); };
+      $('#mCopiar').onclick = async function () {
+        var t = mensagem(e, modelo());
+        try { await navigator.clipboard.writeText(t); }
+        catch (x) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+        toast('Mensagem copiada ✓');
+      };
+    }
+    if ($('#mMarcar')) $('#mMarcar').onclick = async function () {
+      var b = this, x = U.lista[Number(e.sel)], I = U.I, u = x.u, dados = []; b.disabled = true; b.textContent = 'Marcando…';
+      try {
+        if (I.cont >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.cont) + u.linha, values: [['Solicitado ao gerador']] });
+        if (I.data >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.data) + u.linha, values: [[hojeBR()]] });
+        if (I.sit >= 0 && !u.cib && (!u.sit || u.sit === 'A buscar')) dados.push({ range: "'" + ABA + "'!" + L(I.sit) + u.linha, values: [[e.tipo === 'urbana' ? 'Sem CIB – urbano' : 'Sem CIB – rural']] });
+        await api('POST', '/' + reg.id + '/values:batchUpdate', { valueInputOption: 'USER_ENTERED', data: dados });
+        toast('Instalação ' + u.inst + ': marcada como solicitada ✓'); await carregarResumo();
+      } catch (x2) { toast('Não deu: ' + x2.message); b.disabled = false; b.textContent = 'Marcar como solicitado na planilha'; }
+    };
     var salvar = async function (novo, aviso) {
       var b = $('#mSalvar'); b.disabled = true; $('#mMsg').textContent = 'Salvando…';
       try { await salvarRegistro(function (r) { r[emp] = Object.assign({}, r[emp], { modelo: novo }); return r; }, 'CIB dos Geradores: mensagem padrão da ' + EMP[emp].nome); toast(aviso); desenharMensagens(); }
-      catch (e) { $('#mMsg').textContent = 'Não deu: ' + e.message; b.disabled = false; }
+      catch (x) { $('#mMsg').textContent = 'Não deu: ' + x.message; b.disabled = false; }
     };
-    $('#mSalvar').onclick = function () { salvar({ texto: $('#mTexto').value, rural: $('#mRural').value, urbana: $('#mUrbana').value, prazo: $('#mPrazo').value }, 'Mensagem padrão salva ✓'); };
-    $('#mPadrao').onclick = function () { salvar({ prazo: $('#mPrazo').value }, 'Voltou ao texto original ✓'); };
-    el.querySelectorAll('.cib-ger').forEach(function (box) {
-      var g = lista[Number(box.dataset.i)];
-      box.querySelector('[data-a=copiar]').onclick = async function () {
-        var t = mensagemDe(g, modelo());
-        try { await navigator.clipboard.writeText(t); toast('Mensagem de ' + titulo(g.nome) + ' copiada ✓'); }
-        catch (e) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Mensagem copiada ✓'); }
-      };
-      var mk = box.querySelector('[data-a=marcar]');
-      if (mk) mk.onclick = async function () {
-        mk.disabled = true; mk.textContent = 'Marcando…';
-        try {
-          var I = geradoresDaPlanilha(valsCache).I, dados = [];
-          g.usinas.forEach(function (u) { if (u.cib) return;
-            if (I.cont >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.cont) + u.linha, values: [['Solicitado ao gerador']] });
-            if (I.data >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.data) + u.linha, values: [[hojeBR()]] });
-            if (I.sit >= 0 && (!u.sit || u.sit === 'A buscar')) dados.push({ range: "'" + ABA + "'!" + L(I.sit) + u.linha, values: [[/urbana/i.test(u.area) ? 'Sem CIB – urbano' : 'Sem CIB – rural']] });
-          });
-          await api('POST', '/' + reg.id + '/values:batchUpdate', { valueInputOption: 'USER_ENTERED', data: dados });
-          toast(titulo(g.nome) + ': marcado como solicitado ✓'); await carregarResumo();
-        } catch (e) { toast('Não deu: ' + e.message); mk.disabled = false; mk.textContent = 'Marcar como solicitado'; }
-      };
-    });
+    $('#mSalvar').onclick = function () { salvar({ texto: $('#mTexto').value, rural: $('#mRural').value, urbana: $('#mUrbana').value }, 'Mensagem padrão salva ✓'); };
+    $('#mPadrao').onclick = function () { salvar({}, 'Voltou ao texto original ✓'); };
   }
+
 
   document.querySelectorAll('.vs-abas [data-emp]').forEach(function (b) { if (DO_LADO.indexOf(b.dataset.emp) < 0) b.remove(); });
   if (DO_LADO.length < 2) { var ab = $('.vs-abas'); if (ab) ab.hidden = true; }
