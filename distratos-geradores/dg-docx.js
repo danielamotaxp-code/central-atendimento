@@ -157,40 +157,50 @@
 
   /* ---------- leitura do contrato original (texto do PDF) ---------- */
   function lerContrato(texto) {
-    var t = String(texto || '').replace(/\s+/g, ' '), d = {}, m;
-    // bloco do gerador: do "LOCADOR(A)" até a cooperativa (LOCATÁRIA / WISECOOP)
-    var ini = t.search(/\bLOCADOR(A)?\b\s*[:\-–]/i); if (ini < 0) ini = t.search(/\bLOCADOR(A)?\b/i);
-    var resto = ini >= 0 ? t.slice(ini) : t, fim = resto.search(/LOCAT[ÁA]RI[AO]\s*[:\-–]|COOPERATIVA DE SERVI[ÇC]OS WISECOOP|WISECOOP/i);
-    var bloco = (fim > 0 ? resto.slice(0, fim) : resto.slice(0, 900)).replace(/^\s*LOCADOR(A)?\s*[:\-–]?\s*/i, '');
-    if ((m = /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[0]); }
-    else if ((m = /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.exec(bloco))) { d.pessoa = 'Pessoa física'; d.documento = fmtCpf(m[0]); }
-    d.nome = (bloco.split(/,| inscrit| pessoa | portador| brasileir/i)[0] || '').replace(/^(o|a)\s+/i, '').trim();
+    var t = String(texto || '').replace(/\s+/g, ' ').replace(/ ([,.;:)])/g, '$1').replace(/(\d) ?- ?(\d)/g, '$1-$2').replace(/(\d) ?\. ?(\d)/g, '$1.$2')
+      .replace(/\b((?:[a-zçãé] ){3,}[a-zçãé])\b/gi, function (x) { return x.replace(/ /g, ''); }), d = {}, m;
+    // bloco do gerador (padrão dos contratos WattWise): "NOME, pessoa jurídica/física …, doravante denominad(a) (“Locadora”)"
+    var bloco = '';
+    if ((m = /(?:qualificadas:|AVENÇAS(?: P[áa]gina \d+ de \d+)?)?\s*([^;:]{3,160}?,\s*pessoa\s+(?:jur[íi]dica|f[íi]sica)[^;]{10,700}?)(?:,?\s*doravante denominad[oa]\s*\(?[“"]?\s*Locador)/i.exec(t))) bloco = m[1];
+    if (!bloco) { // modelo antigo: "LOCADOR(A): …"
+      var ini = t.search(/\bLOCADOR(A)?\s*[:\-–]\s*(?!Nome respons)/i), resto = ini >= 0 ? t.slice(ini) : '', fim = resto.search(/LOCAT[ÁA]RI[AO]\s*[:\-–]|COOPERATIVA DE SERVI[ÇC]OS WISECOOP/i);
+      bloco = (fim > 0 ? resto.slice(0, fim) : resto.slice(0, 900)).replace(/^\s*LOCADOR(A)?\s*[:\-–]?\s*/i, '');
+    }
+    bloco = bloco.replace(/^.*?(?:P[áa]gina \d+ de \d+|qualificadas:)\s*/i, '');
+    if ((m = /CNPJ[^\d]{0,25}(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/i.exec(bloco)) || (m = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[1]); }
+    else if ((m = /CPF[^\d]{0,25}(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i.exec(bloco))) { d.pessoa = 'Pessoa física'; d.documento = fmtCpf(m[1]); }
+    if (/pessoa\s+f[íi]sica/i.test(bloco)) d.pessoa = 'Pessoa física';
+    d.nome = (bloco.split(/,\s*(?:pessoa|inscrit|portador|brasileir)/i)[0] || '').replace(/^(o|a)\s+/i, '').trim();
     if ((m = /(?:\bRG\b|identidade)(?:\s*\(?RG\)?)?\s*(?:n[º°o]\.?)?\s*:?\s*((?:[A-Z]{2}[\s\-]?)?[\dxX][\dxX.\-\/]{4,16})/i.exec(bloco))) d.rg = m[1].trim();
     if ((m = /\b(solteir[oa]|casad[oa]|divorciad[oa]|vi[úu]v[oa]|separad[oa](?: judicialmente)?|em uni[ãa]o est[áa]vel)\b/i.exec(bloco))) { d.estadoCivil = m[1].toLowerCase(); d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
-    if ((m = /\b(brasileir[oa]|estrangeir[oa])\b/i.exec(bloco))) { d.nacionalidade = m[1].toLowerCase(); if (!d.genero) d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
+    if ((m = /\b(brasileir[oa]|estrangeir[oa])\b/i.exec(bloco))) d.nacionalidade = m[1].toLowerCase();
     if (d.estadoCivil && (m = new RegExp(escRe(d.estadoCivil) + '\\s*,\\s*([^,]{3,40}),', 'i').exec(bloco)) && !/inscrit|portador|cpf|rg/i.test(m[1])) d.profissao = m[1].trim().toLowerCase();
     if ((m = /CEP[:\s]*(\d{2}\.?\d{3}-?\d{3})/i.exec(bloco))) d.cep = fmtCep(m[1]);
-    var end = (/(?:com sede|residente e domiciliad[oa]|com endere[çc]o)\s+(?:na|no|à|em)\s+([^]*?)(?:,?\s*CEP|,\s*neste ato|,\s*doravante|$)/i.exec(bloco) || [])[1] || '';
-    if (end) {
+    // "com sede na cidade de X, Estado de Y, na RUA Z Nº 10, Ap 2, bairro B, CEP …"
+    if ((m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^,]+?)(?:,|\s)\s*n[º°o]\.?\s*([\w\/\-]+)\s*,?\s*(.*?)(?:,\s*)?bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco))) {
+      d.municipio = m[1].replace(/ - /g, '-').trim(); var u = m[2].trim(), k = Object.keys(UFS).filter(function (x) { return x === u.toUpperCase() || UFS[x].toLowerCase() === u.toLowerCase(); })[0]; if (k) d.uf = k;
+      d.rua = m[3].trim(); d.numero = m[4].trim(); if (m[5] && m[5].trim().replace(/,$/, '')) d.complemento = m[5].trim().replace(/,$/, ''); d.bairro = m[6].trim();
+    } else {
+      var end = (/(?:com sede|residente e domiciliad[oa]|com endere[çc]o)\s+(?:na|no|à|em)\s+([^]*?)(?:,?\s*CEP|,\s*neste ato|,\s*doravante|$)/i.exec(bloco) || [])[1] || '';
       if ((m = /n[º°o]\.?\s*([\w\/\-]+)/i.exec(end))) d.numero = m[1];
       if ((m = /bairro\s+([^,]+)/i.exec(end))) d.bairro = m[1].trim();
-      if ((m = /cidade de\s+([^,\/]+)/i.exec(end)) || (m = /munic[íi]pio de\s+([^,\/]+)/i.exec(end))) d.municipio = m[1].trim();
-      if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u = m[1].trim(), k = Object.keys(UFS).filter(function (x) { return x === u.toUpperCase() || UFS[x].toLowerCase() === u.toLowerCase(); })[0]; if (k) d.uf = k; }
-      var rua = end.replace(/^cidade de [^,]+,\s*(Estado d[eo] [^,]+,\s*)?(na|no|à)\s+/i, '').split(/,\s*n[º°o]\.?\s*/i)[0];
-      if (rua && rua.length < 90) d.rua = rua.trim();
+      if ((m = /cidade de\s+([^,\/]+)/i.exec(end))) d.municipio = m[1].trim();
+      if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u2 = m[1].trim(), k2 = Object.keys(UFS).filter(function (x) { return x === u2.toUpperCase() || UFS[x].toLowerCase() === u2.toLowerCase(); })[0]; if (k2) d.uf = k2; }
     }
-    // instalação da usina (número de 10 dígitos da Cemig)
-    if ((m = /instala[çc][ãa]o[^\d]{0,60}(\d{9,10})\b/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
-    // endereço da usina
-    if ((m = /(?:localizad[ao]|situad[ao]|instalad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad))/i.exec(t))) d.enderecoUsina = m[1].trim();
-    // data de assinatura: a última data por extenso do contrato (local e data) ou do registro de assinaturas
-    var datas = [], re = /(\d{1,2})\s+de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
-    while ((m = re.exec(t))) datas.push(p2(+m[1]) + '/' + p2(MESES.indexOf(m[2].toLowerCase().replace('marco', 'março')) + 1) + '/' + m[3]);
+    // endereço da usina: "Local de Instalação” significa o imóvel localizado na …"
+    if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = m[1].replace(/\s+,/g, ',').trim();
+    // número da instalação Cemig (10 dígitos começando por 30); o "número de instalação" de 12 dígitos do contrato é a UC
+    if ((m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
+    // data de assinatura: "Belo Horizonte/MG, 15 de setembro de 2026" (a última data por extenso antes do registro de assinaturas)
+    var corpo = t.split(/Documento n[úu]mero #|Hash do documento original|\bAssinaturas [A-ZÁÉÍÓÚ]{3}/)[0];
+    var datas = [], re = /(\d{1,2})\s*de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
+    while ((m = re.exec(corpo))) datas.push(p2(+m[1]) + '/' + p2(MESES.indexOf(m[2].toLowerCase().replace('marco', 'março')) + 1) + '/' + m[3]);
     if (datas.length) d.dataContrato = datas[datas.length - 1];
     else if ((m = /assin\w*[^\d]{0,40}(\d{2}\/\d{2}\/\d{4})/i.exec(t))) d.dataContrato = m[1];
     Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] == null) delete d[k]; });
     return d;
   }
+
 
   raiz.DistratoGeradores = { TIPOS: TIPOS, UFS: UFS, MESES: MESES, preencher: preencher, faltando: faltando, qualificacao: qualificacao, nomeArquivo: nomeArquivo, lerContrato: lerContrato,
     ehPF: ehPF, dig: dig, fmtCnpj: fmtCnpj, fmtCpf: fmtCpf, fmtCep: fmtCep, cnpjOk: cnpjOk, cpfOk: cpfOk, dataBR: dataBR, dataExtenso: dataExtenso, partes: partes, endCompleto: endCompleto };
