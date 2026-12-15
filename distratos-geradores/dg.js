@@ -336,10 +336,9 @@
       b.disabled = true; b.textContent = 'Gerando…';
       try {
         var r = await gerarEGuardar(tipo, d, s.pdf, s.editando);
-        baixar(r.bytes, r.item.arquivo);
         var naPl = await registrarNaPlanilha(tipo, r.item);
         estado[tipo] = null; st(tipo).aba = 'gerados'; montar(tipo);
-        toast('Distrato ' + (r.avisos.length ? 'gerado com avisos: ' + r.avisos.join(' · ') : 'gerado ✓ Word baixado; o PDF fica pronto em cerca de 1 minuto, na lista.') + (naPl ? ' Registrado na planilha.' : ' A planilha não foi atualizada: conecte o Google e clique em “Atualizar planilha”.'));
+        toast('Distrato ' + (r.avisos.length ? 'gerado com avisos: ' + r.avisos.join(' · ') : 'gerado ✓ Está em Distratos gerados para baixar em Word e PDF (o PDF fica pronto em cerca de 1 minuto).') + (naPl ? ' Registrado na planilha.' : ' A planilha não foi atualizada: conecte o Google e clique em “Atualizar planilha”.'));
       } catch (e) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Não deu:</b> ' + esc(e.message); b.disabled = false; b.textContent = 'Gerar distrato (Word e PDF)'; }
     };
   }
@@ -435,14 +434,13 @@
             var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.loteId === lote.id && x.planilhaId === lid; })[0] || null;
             var r = await gerarEGuardar(tipo, l, null, antigo, { loteId: lote.id, planilhaId: lid });
             await registrarNaPlanilha(tipo, r.item);
-            zip.file(r.item.arquivo, r.bytes); feitos++;
+            feitos++;
             escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo); if (!l.id) escrever(l, 'id', lid);
             log.push([l.nome, 'Gerado' + (r.avisos.length ? ' com aviso: ' + r.avisos.join(' · ') : ''), r.avisos.length ? 'meio' : 'ok']);
           } catch (e) { escrever(l, 'falta', e.message); log.push([l.nome, 'Erro: ' + e.message, 'ruim']); }
         }
         await escreverCelulas(lote.id, dadosP);
-        if (feitos) baixar(await zip.generateAsync({ type: 'uint8array' }), 'Distratos de Geradores - ' + D.TIPOS[tipo].nome + ' - ' + hojeBR().replace(/\//g, '-') + '.zip', 'application/zip');
-        msg('<b>' + feitos + '</b> distrato(s) gerado(s)' + (feitos ? ' (Word baixado num .zip; estão em Distratos gerados e na planilha de distratos gerados; os PDFs ficam prontos em alguns minutos)' : '') + (faltas ? ' · <b>' + faltas + '</b> com dado faltando (veja “O que falta” na planilha)' : '') + '.', feitos ? 'ok' : 'erro');
+        msg('<b>' + feitos + '</b> distrato(s) gerado(s)' + (feitos ? ' (estão em Distratos gerados para baixar em Word e PDF, e na planilha de distratos gerados; os PDFs ficam prontos em alguns minutos)' : '') + (faltas ? ' · <b>' + faltas + '</b> com dado faltando (veja “O que falta” na planilha)' : '') + '.', feitos ? 'ok' : 'erro');
         $('#dgPLog').innerHTML = '<div class="pc-tabela-rolagem"><table class="pc-tabela"><thead><tr><th>Gerador</th><th>Resultado</th></tr></thead><tbody>' + log.map(function (x) { return '<tr' + (x[2] === 'ruim' ? ' class="pc-sem"' : '') + '><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>';
         var q = document.querySelector('#tipo-' + tipo + ' .dg-qtd'); if (q) q.textContent = '(' + (registro.gerados || []).filter(function (x) { return x.tipo === tipo; }).length + ')';
       } catch (e) { msg('<b>Não deu:</b> ' + esc(e.message), 'erro'); }
