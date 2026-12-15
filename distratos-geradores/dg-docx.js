@@ -189,8 +189,8 @@
     }
     // endereço da usina: "Local de Instalação” significa o imóvel localizado na …"
     if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = m[1].replace(/\s+,/g, ',').trim();
-    // número da instalação Cemig (10 dígitos começando por 30); o "número de instalação" de 12 dígitos do contrato é a UC
-    if ((m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
+    // número da instalação: o que vem depois de "número de instalação" no Local de Instalação do contrato (senão, um 30xxxxxxxx)
+    if ((m = /n[úu]mero de instala[çc][ãa]o\s*(?:n[º°o]\.?\s*)?(\d{8,14})/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
     // data de assinatura: "Belo Horizonte/MG, 15 de setembro de 2026" (a última data por extenso antes do registro de assinaturas)
     var corpo = t.split(/Documento n[úu]mero #|Hash do documento original|\bAssinaturas [A-ZÁÉÍÓÚ]{3}/)[0];
     var datas = [], re = /(\d{1,2})\s*de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
