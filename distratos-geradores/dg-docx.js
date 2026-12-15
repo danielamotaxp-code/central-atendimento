@@ -43,6 +43,15 @@
     return [String(d.rua || '').trim(), d.numero ? 'nº ' + String(d.numero).trim() : '', String(d.complemento || '').trim(), d.bairro ? 'bairro ' + String(d.bairro).trim() : '',
       [String(d.municipio || '').trim(), String(d.uf || '').trim().toUpperCase()].filter(Boolean).join('/'), d.cep ? 'CEP ' + fmtCep(d.cep) : ''].filter(Boolean).join(', ');
   }
+  // endereço da usina no formato do modelo: "FAZENDA SANTA HIPOLITO, 99999, FZ, AREA RURAL, PATIS/MG – CEP 39378-000"
+  function fmtEndUsina(v) {
+    var s = String(v || '').replace(/\s+/g, ' ').trim(); if (!s) return '';
+    var cep = ''; s = s.replace(/[,–-]?\s*\bc\s?ep\s*:?\s*(\d{2})\.?\s?(\d{3})-?(\d{3})\b/i, function (x, a, b, c) { cep = a + b + '-' + c; return ''; });
+    s = s.replace(/\s+n\s?(?:[º°∫]|o\.)\s*/gi, ', ').replace(/,\s*bairro\s+/gi, ', ').replace(/\bbairro\s+/gi, '')
+      .replace(/,\s*cidade\s+([^,]+?)\s*,\s*estado\s+([A-Za-z]{2})\b/i, ', $1/$2').replace(/,\s*cidade\s+/gi, ', ').replace(/,\s*estado\s+([A-Za-z]{2})\b/i, '/$1')
+      .replace(/\s*\/\s*/g, '/').replace(/,\s*Minas Gerais\b/i, '/MG').replace(/\s*,\s*/g, ', ').replace(/(,\s*)+/g, ', ').replace(/^[,\s]+|[,\s–-]+$/g, '');
+    return (s + (cep ? ' – CEP ' + cep : '')).toUpperCase().replace(/ – CEP/, ' – CEP');
+  }
   function endSede(d) { // "na cidade de X, Estado de Y, na Rua Z, nº 1, bairro B, CEP ..."
     var uf = String(d.uf || '').trim().toUpperCase();
     return 'na cidade de ' + String(d.municipio || '').trim() + ', Estado de ' + (UFS[uf] || uf) + ', na ' + [String(d.rua || '').trim(), d.numero ? 'nº ' + String(d.numero).trim() : '', String(d.complemento || '').trim(), d.bairro ? 'bairro ' + String(d.bairro).trim() : '', d.cep ? 'CEP ' + fmtCep(d.cep) : ''].filter(Boolean).join(', ');
@@ -140,7 +149,7 @@
       xml = conta('nome do LOCADOR', trocar(xml, 'UFV CARDOTEC ENERGIA LIMPA SPE LTDA', nome, true));
       xml = conta('data do contrato original', trocar(xml, 'XX/XX/XXXX', dataBR(d.dataContrato), false));
       xml = conta('número da instalação', trocar(xml, '3005985478', String(d.instalacao).trim(), true));
-      xml = conta('endereço da usina', trocarIntervalo(xml, 'cujo endereço é ', ' mediante', String(d.enderecoUsina || '').trim().replace(/,\s*$/, '') + ',', false));
+      xml = conta('endereço da usina', trocarIntervalo(xml, 'cujo endereço é ', ' mediante', fmtEndUsina(d.enderecoUsina) + ',', false));
       xml = conta('data do distrato', trocar(xml, /\d{1,2} de [A-Za-zçÇ]+ de \d{4}$/, dataExtenso(d.dataDistrato, true), false));
     }
     xml = xml.replace(/<w:highlight w:val="yellow"\s*\/>/g, '');
@@ -188,7 +197,7 @@
       if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u2 = m[1].trim(), k2 = Object.keys(UFS).filter(function (x) { return x === u2.toUpperCase() || UFS[x].toLowerCase() === u2.toLowerCase(); })[0]; if (k2) d.uf = k2; }
     }
     // endereço da usina: "Local de Instalação” significa o imóvel localizado na …"
-    if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = m[1].replace(/\s+,/g, ',').trim();
+    if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = fmtEndUsina(m[1].replace(/\s+,/g, ',').trim());
     // número da instalação: o que vem depois de "número de instalação" no Local de Instalação do contrato (senão, um 30xxxxxxxx)
     if ((m = /n[úu]mero de instala[çc][ãa]o\s*(?:n[º°o]\.?\s*)?(\d{8,14})/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
     // data de assinatura: "Belo Horizonte/MG, 15 de setembro de 2026" (a última data por extenso antes do registro de assinaturas)
@@ -202,6 +211,6 @@
   }
 
 
-  raiz.DistratoGeradores = { TIPOS: TIPOS, UFS: UFS, MESES: MESES, preencher: preencher, faltando: faltando, qualificacao: qualificacao, nomeArquivo: nomeArquivo, lerContrato: lerContrato,
+  raiz.DistratoGeradores = { TIPOS: TIPOS, fmtEndUsina: fmtEndUsina, UFS: UFS, MESES: MESES, preencher: preencher, faltando: faltando, qualificacao: qualificacao, nomeArquivo: nomeArquivo, lerContrato: lerContrato,
     ehPF: ehPF, dig: dig, fmtCnpj: fmtCnpj, fmtCpf: fmtCpf, fmtCep: fmtCep, cnpjOk: cnpjOk, cpfOk: cpfOk, dataBR: dataBR, dataExtenso: dataExtenso, partes: partes, endCompleto: endCompleto };
 })(typeof window !== 'undefined' ? window : globalThis);
