@@ -383,10 +383,9 @@
         '<details class="cib-det"><summary>Onde pegar essa planilha?</summary><div class="vs-dica">' + ondePegar() + '</div></details>' +
         '<div class="vs-linha" style="margin-top:10px"><input type="file" id="cArq" accept=".xlsx,.xls,.csv"></div><div id="cLido"></div></div></section>' +
       '<section class="card vs-passo"><span class="vs-num">2</span><div><h2>Planilha (Google e Excel)</h2><div id="cPlan"></div></div></section>' +
-      '<section class="card vs-passo"><span class="vs-num">3</span><div><h2>Mensagem para cada gerador</h2><p class="vs-dica">Escolha o gerador (qualquer uma das usinas da planilha) ou preencha os dados à mão. A mensagem padrão sai pronta com os dados dele: por que pedimos, o que precisamos e como tirar. Copie e envie; depois, se quiser, marque como solicitado na planilha.</p><div id="cMsgs"></div></div></section>' +
       tutorial();
     $('#cArq').onchange = function () { var f = this.files[0]; this.value = ''; if (f) lerArquivo(f); };
-    desenharLido(); desenharPlanilha(); desenharMensagens();
+    desenharLido(); desenharPlanilha();
   }
   async function lerArquivo(f) {
     try { lido = lerGeradores(new Uint8Array(await f.arrayBuffer()), f.name); }
@@ -469,114 +468,8 @@
     var reg = registro[emp]; res = null; desenharPlanilha();
     if (!reg || !googleOk()) return;
     try { valsCache = await lerValores(reg.id); res = resumo(valsCache); } catch (e) { var m = $('#cMsg2'); if (m) m.textContent = 'Não consegui ler a planilha: ' + e.message; }
-    desenharPlanilha(); desenharMensagens();
+    desenharPlanilha();
   }
-  /* ---------- passo 3: mensagem padrão para cada gerador ---------- */
-  // modelo único; só os dados de cada gerador mudam: {NOME}, {USINAS}, {DOCUMENTOS}
-  var MODELO_PADRAO = {
-    texto: "Olá, {NOME}, tudo bem?\n\nEntramos em contato a respeito da sua usina:\n{USINAS}\n\nCom a Reforma Tributária, a partir de janeiro de 2027 a nota fiscal referente ao aluguel da usina deverá informar o CIB (Cadastro Imobiliário Brasileiro), que funciona como um “CPF” do terreno onde ela está instalada. Para levantarmos esse cadastro e garantirmos a emissão correta das suas notas fiscais e a continuidade dos pagamentos, precisamos de uma informação do terreno.\n\n{DOCUMENTOS}\n\nO documento pode ser enviado por aqui mesmo, em foto ou PDF.\n\nPermanecemos à disposição para qualquer dúvida.\n\nAgradecemos a parceria,\nEquipe WattWise",
-    rural: "Como o terreno está em área rural, precisamos do código do imóvel no INCRA (13 dígitos), que consta no CCIR – Certificado de Cadastro de Imóvel Rural. Uma foto ou cópia do CCIR é suficiente.",
-    urbana: "Como o terreno está em área urbana, precisamos do número da inscrição imobiliária do IPTU, que consta no carnê ou na guia do imposto. Uma foto do carnê é suficiente."
-  };
-  function modelo() { var m = (registro[emp] && registro[emp].modelo) || {}; return { texto: m.texto || MODELO_PADRAO.texto, rural: m.rural || MODELO_PADRAO.rural, urbana: m.urbana || MODELO_PADRAO.urbana }; }
-  function dataBR(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
-  // geradores da planilha: um por CPF/CNPJ (ou nome), com todas as usinas dele
-  function geradoresDaPlanilha(valores) {
-    var cab = ((valores && valores[0]) || []).map(String), ix = function (n) { return cab.indexOf(n); };
-    var I = { ger: ix('Gerador'), doc: ix('CPF/CNPJ'), inst: ix('Número da instalação'), end: ix('Endereço da usina (conta Cemig)'), endG: ix('Endereço completo'),
-      cid: ix('Cidade da usina'), cidG: ix('Cidade'), cep: ix('CEP da usina'), area: ix('Área da usina'), cib: ix('CIB'), sit: ix('Situação do CIB'), cont: ix('Contato com o gerador'), data: ix('Data do contato') };
-    var v = function (l, k) { return I[k] >= 0 && l[I[k]] != null ? String(l[I[k]]).trim() : ''; }, por = {}, ordem = [];
-    (valores || []).slice(1).forEach(function (l, i) {
-      if (!l || !dig(v(l, 'inst'))) return;
-      var k = chaveGer(v(l, 'doc'), v(l, 'ger')) || ('l' + i);
-      if (!por[k]) { por[k] = { nome: v(l, 'ger'), doc: v(l, 'doc'), usinas: [] }; ordem.push(k); }
-      por[k].usinas.push({ linha: i + 2, inst: dig(v(l, 'inst')), end: v(l, 'end') || v(l, 'endG'), cid: v(l, 'cid') || v(l, 'cidG'), cep: v(l, 'cep'), area: v(l, 'area'), cib: v(l, 'cib'), sit: v(l, 'sit'), cont: v(l, 'cont'), data: v(l, 'data') });
-    });
-    return { lista: ordem.map(function (k) { return por[k]; }), I: I };
-  }
-  function titulo(s) { return String(s || '').toLowerCase().replace(/(^|[\s\/(-])([a-zà-ú])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
-  function mensagem(c, m) {
-    var docs = c.tipo === 'urbana' ? m.urbana : c.tipo === 'ambos' ? m.rural + '\n\n' + m.urbana : m.rural;
-    return m.texto.replace(/\{NOME\}/g, c.nome || '[nome do gerador]').replace(/\{USINAS\}/g, c.usinas || '[usina(s)]').replace(/\{DOCUMENTOS\}/g, docs);
-  }
-  var msgEstado = { sel: '', nome: '', usinas: '', tipo: 'rural' };
-  // uma opção por usina da planilha (todas as 78), mais o preenchimento manual
-  function usinasDaPlanilha(valores) {
-    var G0 = geradoresDaPlanilha(valores), out = [];
-    G0.lista.forEach(function (g) { g.usinas.forEach(function (u) { out.push({ g: g, u: u }); }); });
-    out.sort(function (a, b) { return N(a.g.nome).localeCompare(N(b.g.nome)) || a.u.inst.localeCompare(b.u.inst); });
-    return { lista: out, I: G0.I };
-  }
-  function camposDaUsina(g, u) {
-    return { nome: titulo(g.nome), tipo: /urbana/i.test(u.area) ? 'urbana' : /rural/i.test(u.area) ? 'rural' : 'ambos',
-      usinas: 'Instalação ' + u.inst + ' – ' + titulo(u.end) + (u.cid ? ' – ' + titulo(u.cid) + '/MG' : '') + (u.cep ? ' – CEP ' + u.cep : '') };
-  }
-  function desenharMensagens() {
-    var el = $('#cMsgs'); if (!el) return;
-    var reg = registro[emp];
-    if (!reg) { el.innerHTML = '<p class="vs-dica">Primeiro crie a planilha no passo 1.</p>'; return; }
-    if (!googleOk()) { el.innerHTML = '<p class="note">Conecte o Google (botão no topo da página) para escolher os geradores da planilha.</p>'; return; }
-    if (!valsCache) { el.innerHTML = '<p class="vs-dica">Lendo a planilha…</p>'; return; }
-    var m = modelo(), U = usinasDaPlanilha(valsCache), e = msgEstado;
-    var opt = function (v, t) { return '<option value="' + esc(v) + '"' + (e.sel === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-    el.innerHTML =
-      '<label class="vs-dica" style="display:block"><b>Gerador / usina</b> (' + U.lista.length + ' na planilha)<br><select id="mSel" style="width:100%;margin-top:4px">' +
-        opt('', 'Escolha um gerador…') + opt('manual', '✎ Preencher os dados manualmente') +
-        U.lista.map(function (x, i) { var u = x.u, st = u.cib ? ' · CIB ✓' : /Solicitado|respondeu/.test(u.cont) ? ' · solicitado' + (u.data ? ' em ' + u.data : '') : ''; return opt(String(i), titulo(x.g.nome) + ' – instalação ' + u.inst + (u.cid ? ' – ' + titulo(u.cid) : '') + st); }).join('') +
-      '</select></label>' +
-      (e.sel === '' ? '' :
-      '<div class="cib-quadro" style="margin-top:12px">' +
-        '<label class="vs-dica" style="display:block"><b>Nome do gerador</b><input id="mNome" value="' + esc(e.nome) + '" style="width:100%;margin-top:4px"></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>Usina(s)</b> (instalação e endereço; uma por linha)<textarea id="mUsinas" rows="3" style="width:100%">' + esc(e.usinas) + '</textarea></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>Terreno da usina</b><br><select id="mTipo" style="margin-top:4px">' +
-          ['rural', 'urbana', 'ambos'].map(function (t) { return '<option value="' + t + '"' + (e.tipo === t ? ' selected' : '') + '>' + { rural: 'Rural (pede o código do INCRA, no CCIR)', urbana: 'Urbano (pede a inscrição do IPTU)', ambos: 'Não sei / os dois (pede os dois)' }[t] + '</option>'; }).join('') + '</select></label>' +
-        '<p class="vs-dica" style="margin:12px 0 4px"><b>Mensagem</b></p><pre class="cib-msg" id="mPrev">' + esc(mensagem(e, m)) + '</pre>' +
-        '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="mCopiar">Copiar mensagem</button>' + (e.sel !== 'manual' ? '<button class="btn ghost" id="mMarcar">Marcar como solicitado na planilha</button>' : '') + '<span class="vs-dica" id="mMsg2"></span></div>' +
-      '</div>') +
-      '<details class="cib-det" style="margin-top:14px"><summary>Editar a mensagem padrão</summary>' +
-        '<p class="vs-dica">Os campos entre chaves são trocados pelos dados escolhidos acima: <b>{NOME}</b>, <b>{USINAS}</b> e <b>{DOCUMENTOS}</b> (o texto de rural, de urbano ou os dois, conforme o terreno).</p>' +
-        '<label class="vs-dica" style="display:block"><b>Mensagem</b><textarea id="mTexto" rows="14" style="width:100%">' + esc(m.texto) + '</textarea></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – terreno rural</b><textarea id="mRural" rows="7" style="width:100%">' + esc(m.rural) + '</textarea></label>' +
-        '<label class="vs-dica" style="display:block;margin-top:8px"><b>{DOCUMENTOS} – terreno urbano</b><textarea id="mUrbana" rows="5" style="width:100%">' + esc(m.urbana) + '</textarea></label>' +
-        '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="mSalvar">Salvar a mensagem padrão</button><button class="btn ghost" id="mPadrao">Voltar ao texto original</button><span class="vs-dica" id="mMsg"></span></div>' +
-      '</details>';
-    $('#mSel').onchange = function () {
-      var v = this.value; e.sel = v;
-      if (v === 'manual') { e.nome = ''; e.usinas = ''; e.tipo = 'ambos'; }
-      else if (v !== '') { var x = U.lista[Number(v)], c = camposDaUsina(x.g, x.u); e.nome = c.nome; e.usinas = c.usinas; e.tipo = c.tipo; }
-      desenharMensagens();
-    };
-    var prev = function () { $('#mPrev').textContent = mensagem(e, modelo()); };
-    if ($('#mNome')) {
-      $('#mNome').oninput = function () { e.nome = this.value; prev(); };
-      $('#mUsinas').oninput = function () { e.usinas = this.value; prev(); };
-      $('#mTipo').onchange = function () { e.tipo = this.value; prev(); };
-      $('#mCopiar').onclick = async function () {
-        var t = mensagem(e, modelo());
-        try { await navigator.clipboard.writeText(t); }
-        catch (x) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-        toast('Mensagem copiada ✓');
-      };
-    }
-    if ($('#mMarcar')) $('#mMarcar').onclick = async function () {
-      var b = this, x = U.lista[Number(e.sel)], I = U.I, u = x.u, dados = []; b.disabled = true; b.textContent = 'Marcando…';
-      try {
-        if (I.cont >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.cont) + u.linha, values: [['Solicitado ao gerador']] });
-        if (I.data >= 0) dados.push({ range: "'" + ABA + "'!" + L(I.data) + u.linha, values: [[hojeBR()]] });
-        if (I.sit >= 0 && !u.cib && (!u.sit || u.sit === 'A buscar')) dados.push({ range: "'" + ABA + "'!" + L(I.sit) + u.linha, values: [[e.tipo === 'urbana' ? 'Sem CIB – urbano' : 'Sem CIB – rural']] });
-        await api('POST', '/' + reg.id + '/values:batchUpdate', { valueInputOption: 'USER_ENTERED', data: dados });
-        toast('Instalação ' + u.inst + ': marcada como solicitada ✓'); await carregarResumo();
-      } catch (x2) { toast('Não deu: ' + x2.message); b.disabled = false; b.textContent = 'Marcar como solicitado na planilha'; }
-    };
-    var salvar = async function (novo, aviso) {
-      var b = $('#mSalvar'); b.disabled = true; $('#mMsg').textContent = 'Salvando…';
-      try { await salvarRegistro(function (r) { r[emp] = Object.assign({}, r[emp], { modelo: novo }); return r; }, 'CIB dos Geradores: mensagem padrão da ' + EMP[emp].nome); toast(aviso); desenharMensagens(); }
-      catch (x) { $('#mMsg').textContent = 'Não deu: ' + x.message; b.disabled = false; }
-    };
-    $('#mSalvar').onclick = function () { salvar({ texto: $('#mTexto').value, rural: $('#mRural').value, urbana: $('#mUrbana').value }, 'Mensagem padrão salva ✓'); };
-    $('#mPadrao').onclick = function () { salvar({}, 'Voltou ao texto original ✓'); };
-  }
-
 
   document.querySelectorAll('.vs-abas [data-emp]').forEach(function (b) { if (DO_LADO.indexOf(b.dataset.emp) < 0) b.remove(); });
   if (DO_LADO.length < 2) { var ab = $('.vs-abas'); if (ab) ab.hidden = true; }
