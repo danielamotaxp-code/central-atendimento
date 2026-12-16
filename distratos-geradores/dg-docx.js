@@ -165,8 +165,15 @@
   }
 
   /* ---------- leitura do contrato original (texto do PDF) ---------- */
+  // PDFs cujo texto sai com os acentos trocados (Á„o = ção, ·rio = ário, n∫ = nº, < … = = “ … ”): desfaz a troca
+  var TROCA = {"„": "ã", "·": "á", "Ì": "í", "Û": "ó", "˙": "ú", "È": "é", "‚": "â", "Ù": "ô", "ı": "õ", "‡": "à", "¸": "ü", "«": "Ç", "√": "Ã", "¡": "Á", "⁄": "Ú", "¬": "Â", "¿": "À", "‹": "Ü", "∫": "º", "™": "ª", "∞": "°"};
+  function consertarAcentos(t) {
+    if (!/[a-z](?:Á„o|Áıes|·ri[oa]|Ìdica)|\bn∫|AVEN«AS/.test(t)) return t;
+    t = t.replace(/([a-zà-ú])Á/g, '$1ç').replace(/([a-zà-ú])Í/g, '$1ê').replace(/[^\x00-\x7f]/g, function (c) { return TROCA[c] || c; });
+    return t.replace(/<\s*/g, '“').replace(/\s*=/g, '”');
+  }
   function lerContrato(texto) {
-    var t = String(texto || '').replace(/\s+/g, ' ').replace(/ ([,.;:)])/g, '$1').replace(/(\d) ?- ?(\d)/g, '$1-$2').replace(/(\d) ?\. ?(\d)/g, '$1.$2')
+    var t = consertarAcentos(String(texto || '')).replace(/\s+/g, ' ').replace(/ ([,.;:)])/g, '$1').replace(/\b(\d) (\d{2}\.\d{3}\.\d{3}\/)/g, '$1$2').replace(/\/(\d) ?(\d) ?(\d) ?(\d) ?-/g, '/$1$2$3$4-').replace(/(\d) ?- ?(\d)/g, '$1-$2').replace(/(\d) ?\. ?(\d)/g, '$1.$2')
       .replace(/\b((?:[a-zçãé] ){3,}[a-zçãé])\b/gi, function (x) { return x.replace(/ /g, ''); }), d = {}, m;
     // bloco do gerador (padrão dos contratos WattWise): "NOME, pessoa jurídica/física …, doravante denominad(a) (“Locadora”)"
     var bloco = '';
@@ -175,18 +182,18 @@
       var ini = t.search(/\bLOCADOR(A)?\s*[:\-–]\s*(?!Nome respons)/i), resto = ini >= 0 ? t.slice(ini) : '', fim = resto.search(/LOCAT[ÁA]RI[AO]\s*[:\-–]|COOPERATIVA DE SERVI[ÇC]OS WISECOOP/i);
       bloco = (fim > 0 ? resto.slice(0, fim) : resto.slice(0, 900)).replace(/^\s*LOCADOR(A)?\s*[:\-–]?\s*/i, '');
     }
-    bloco = bloco.replace(/^.*?(?:P[áa]gina \d+ de \d+|qualificadas:)\s*/i, '');
-    if ((m = /CNPJ[^\d]{0,25}(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/i.exec(bloco)) || (m = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[1]); }
+    bloco = bloco.replace(/^.*?(?:P[áa]gina \d+ de \d+|qualificadas:)\s*/i, '').replace(/^.*\bClicksign\s+[0-9a-f\-]{30,40}\s*/i, '').replace(/^.*?OUTRAS AVEN[ÇC]AS\s*/i, '');
+    if ((m = /CNPJ[^\d]{0,25}(\d{2,3}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/i.exec(bloco)) || (m = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[1]); }
     else if ((m = /CPF[^\d]{0,25}(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i.exec(bloco))) { d.pessoa = 'Pessoa física'; d.documento = fmtCpf(m[1]); }
     if (/pessoa\s+f[íi]sica/i.test(bloco)) d.pessoa = 'Pessoa física';
-    d.nome = (bloco.split(/,\s*(?:pessoa|inscrit|portador|brasileir)/i)[0] || '').replace(/^(o|a)\s+/i, '').trim();
+    d.nome = (bloco.split(/,\s*(?:pessoa|inscrit|portador|brasileir)/i)[0] || '').replace(/^[^A-Za-zÀ-ú0-9]+/, '').replace(/^(o|a)\s+/i, '').trim();
     if ((m = /(?:\bRG\b|identidade)(?:\s*\(?RG\)?)?\s*(?:n[º°o]\.?)?\s*:?\s*((?:[A-Z]{2}[\s\-]?)?[\dxX][\dxX.\-\/]{4,16})/i.exec(bloco))) d.rg = m[1].trim();
     if ((m = /\b(solteir[oa]|casad[oa]|divorciad[oa]|vi[úu]v[oa]|separad[oa](?: judicialmente)?|em uni[ãa]o est[áa]vel)\b/i.exec(bloco))) { d.estadoCivil = m[1].toLowerCase(); d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
     if ((m = /\b(brasileir[oa]|estrangeir[oa])\b/i.exec(bloco))) d.nacionalidade = m[1].toLowerCase();
     if (d.estadoCivil && (m = new RegExp(escRe(d.estadoCivil) + '\\s*,\\s*([^,]{3,40}),', 'i').exec(bloco)) && !/inscrit|portador|cpf|rg/i.test(m[1])) d.profissao = m[1].trim().toLowerCase();
-    if ((m = /CEP[:\s]*(\d{2}\.?\d{3}-?\d{3})/i.exec(bloco))) d.cep = fmtCep(m[1]);
+    if ((m = /CEP[:\s]*(\d{2}\.?\d{3}-?\d{2,3})\b/i.exec(bloco))) d.cep = fmtCep(m[1]); // com 7 dígitos fica como está no contrato
     // "com sede na cidade de X, Estado de Y, na RUA Z Nº 10, Ap 2, bairro B, CEP …"
-    if ((m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^,]+?)(?:,|\s)\s*n[º°o]\.?\s*([\w\/\-]+)\s*,?\s*(.*?)(?:,\s*)?bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco))) {
+    if ((m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^;]+?)(?:,|\s)\s*n[º°o]\.?\s*([\w\/\-]+)\s*,?\s*(.*?)(?:,\s*)?bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco))) {
       d.municipio = m[1].replace(/ - /g, '-').trim(); var u = m[2].trim(), k = Object.keys(UFS).filter(function (x) { return x === u.toUpperCase() || UFS[x].toLowerCase() === u.toLowerCase(); })[0]; if (k) d.uf = k;
       d.rua = m[3].trim(); d.numero = m[4].trim(); if (m[5] && m[5].trim().replace(/,$/, '')) d.complemento = m[5].trim().replace(/,$/, ''); d.bairro = m[6].trim();
     } else {
@@ -198,6 +205,11 @@
     }
     // endereço da usina: "Local de Instalação” significa o imóvel localizado na …"
     if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = fmtEndUsina(m[1].replace(/\s+,/g, ',').trim());
+    // espaço no meio do nome da cidade ("Jaboti catubas", "Sã o José"): usa a grafia da cidade da usina quando é a mesma cidade
+    if (d.municipio && /\s/.test(d.municipio) && t) {
+      var junto = d.municipio.replace(/\s+/g, '').toLowerCase(), cands = t.match(/cidade\s+(?:de\s+)?([A-Za-zÀ-ú' \-]{3,40}?)\s*,\s*estado/gi) || [];
+      cands.forEach(function (c) { var n = c.replace(/^cidade\s+(?:de\s+)?/i, '').replace(/\s*,\s*estado$/i, '').trim(); if (n.replace(/\s+/g, '').toLowerCase() === junto) d.municipio = n; });
+    }
     // número da instalação: o que vem depois de "número de instalação" no Local de Instalação do contrato (senão, um 30xxxxxxxx)
     if ((m = /n[úu]mero de instala[çc][ãa]o\s*(?:n[º°o]\.?\s*)?(\d{8,14})/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
     // data de assinatura: "Belo Horizonte/MG, 15 de setembro de 2026" (a última data por extenso antes do registro de assinaturas)

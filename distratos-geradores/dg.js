@@ -216,8 +216,20 @@
   async function textoDoPdf(file) {
     if (!pdfLib) { pdfLib = await import(new URL('vendor/pdfjs/pdf.min.mjs', location.href).href); pdfLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href; }
     var doc = await pdfLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, txt = '';
-    for (var i = 1; i <= doc.numPages; i++) { var c = await (await doc.getPage(i)).getTextContent(); txt += c.items.map(function (x) { return x.str; }).join(' ') + '\n'; }
+    for (var i = 1; i <= doc.numPages; i++) {
+      var pg = await doc.getPage(i), c = await pg.getTextContent(), t = c.items.map(function (x) { return x.str; }).join(' ');
+      // página sem texto (o PDF tem a página como desenho/imagem): lê pela imagem; só nas primeiras páginas, onde ficam os dados do gerador
+      if (i <= 3 && t.replace(/\s/g, '').length < 80) { try { toast('Lendo a página ' + i + ' do contrato pela imagem (leva alguns segundos)…'); t = await ocrPagina(pg); } catch (e) { /* segue sem essa página */ } }
+      txt += t + '\n';
+    }
     return txt;
+  }
+  function carregarScript(src) { return new Promise(function (ok, erro) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { erro(new Error('Não carregou ' + src)); }; document.head.appendChild(s); }); }
+  async function ocrPagina(pg) {
+    if (!window.Tesseract) await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+    var vp = pg.getViewport({ scale: 2.5 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    var r = await window.Tesseract.recognize(cv, 'por'); return (r && r.data && r.data.text) || '';
   }
 
   /* ---------- gerar o Word ---------- */
