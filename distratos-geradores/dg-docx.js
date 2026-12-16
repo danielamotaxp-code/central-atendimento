@@ -217,7 +217,12 @@
     var datas = [], re = /(\d{1,2})\s*de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
     while ((m = re.exec(corpo))) datas.push(p2(+m[1]) + '/' + p2(MESES.indexOf(m[2].toLowerCase().replace('marco', 'março')) + 1) + '/' + m[3]);
     if (datas.length) d.dataContrato = datas[datas.length - 1];
-    else if ((m = /assin\w*[^\d]{0,40}(\d{2}\/\d{2}\/\d{4})/i.exec(t))) d.dataContrato = m[1];
+    else { // sem data no texto: a última assinatura do registro da Clicksign ("Assinou o documento … em 20 mai 2025")
+      var ab = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], ult = null, ra = /Assinou o documento[^]{0,80}?\bem (\d{1,2}) (jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\w* (\d{4})/gi;
+      while ((m = ra.exec(t))) { var v = +m[3] * 10000 + (ab.indexOf(m[2].toLowerCase()) + 1) * 100 + +m[1]; if (!ult || v > ult.v) ult = { v: v, s: p2(+m[1]) + '/' + p2(ab.indexOf(m[2].toLowerCase()) + 1) + '/' + m[3] }; }
+      if (ult) d.dataContrato = ult.s;
+      else if ((m = /assin\w*[^\d]{0,40}(\d{2}\/\d{2}\/\d{4})/i.exec(t))) d.dataContrato = m[1];
+    }
     Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] == null) delete d[k]; });
     return d;
   }
