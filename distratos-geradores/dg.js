@@ -255,6 +255,16 @@
   function limparDados(d) { var o = {}; ['pessoa', 'nome', 'documento', 'rg', 'nacionalidade', 'estadoCivil', 'profissao', 'genero', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'municipio', 'uf', 'instalacao', 'dataContrato', 'dataSolicitacao', 'enderecoUsina', 'dataDistrato'].forEach(function (k) { if (d[k] != null && String(d[k]).trim() !== '') o[k] = String(d[k]).trim(); }); return o; }
 
   /* ---------- CEP ---------- */
+  // CEPs do distrato (sede e usina) que não existem nos Correios; se o ViaCEP não responder, não acusa nada
+  async function cepsInexistentes(d) {
+    var lista = [], u = String(d.enderecoUsina || '').match(/\b(\d{2})\.?(\d{3})-?(\d{3})\b/g) || [], out = [];
+    if (D.dig(d.cep).length === 8) lista.push(['da sede', D.dig(d.cep)]);
+    if (u.length) lista.push(['da usina', D.dig(u[u.length - 1])]);
+    for (var i = 0; i < lista.length; i++) {
+      try { var j = await (await fetch('https://viacep.com.br/ws/' + lista[i][1] + '/json/')).json(); if (j && j.erro) out.push('CEP ' + lista[i][0] + ' ' + D.fmtCep(lista[i][1]).replace(/^(\d{2})\.(\d{3})/, '$1$2') + ' não existe nos Correios'); } catch (e) { /* sem internet: segue */ }
+    }
+    return out;
+  }
   async function viaCep(cep) {
     var d = D.dig(cep); if (d.length !== 8) return null;
     try { var j = await (await fetch('https://viacep.com.br/ws/' + d + '/json/')).json(); return j && !j.erro ? { rua: j.logradouro, bairro: j.bairro, municipio: j.localidade, uf: j.uf } : null; } catch (e) { return null; }
@@ -334,7 +344,10 @@
       lerForm(tipo); var b = this, msg = $('#dgMsg'), f = D.faltando(tipo, d);
       if (f.length) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Falta preencher:</b> ' + esc(f.join(', ')) + '.'; return; }
       if (!token()) { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Sem acesso aos dados da plataforma.</b> Entre pelo portal.'; return; }
-      b.disabled = true; b.textContent = 'Gerando…';
+      b.disabled = true; b.textContent = 'Conferindo CEPs…';
+      var ruins = await cepsInexistentes(d);
+      if (ruins.length && b.dataset.mesmoAssim !== '1') { msg.className = 'pc-msg erro'; msg.innerHTML = '<b>Confira antes de gerar:</b> ' + esc(ruins.join('; ')) + '. Corrija o CEP ou clique de novo para gerar mesmo assim.'; b.dataset.mesmoAssim = '1'; b.disabled = false; b.textContent = 'Gerar mesmo assim'; return; }
+      b.textContent = 'Gerando…';
       try {
         var r = await gerarEGuardar(tipo, d, s.pdf, s.editando);
         var naPl = await registrarNaPlanilha(tipo, r.item);
@@ -434,6 +447,7 @@
           try {
             var antigo = (registro.gerados || []).filter(function (x) { return x.tipo === tipo && x.loteId === lote.id && x.planilhaId === lid; })[0] || null;
             var r = await gerarEGuardar(tipo, l, null, antigo, { loteId: lote.id, planilhaId: lid });
+            r.avisos = r.avisos.concat(await cepsInexistentes(l));
             await registrarNaPlanilha(tipo, r.item);
             feitos++;
             escrever(l, 'situacao', 'Gerado'); escrever(l, 'falta', r.avisos.join(' · ')); escrever(l, 'geradoEm', hojeBR() + ' (' + quem() + ')'); escrever(l, 'arquivo', r.item.arquivo); if (!l.id) escrever(l, 'id', lid);
