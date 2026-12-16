@@ -74,7 +74,7 @@
     var f = [], pf = ehPF(d), req = function (k, rot) { if (!String(d[k] == null ? '' : d[k]).trim()) f.push(rot); };
     req('nome', pf ? 'Nome do gerador' : 'Razão social');
     if (!dig(d.documento)) f.push(pf ? 'CPF' : 'CNPJ'); else if (pf ? !cpfOk(d.documento) : !cnpjOk(d.documento)) f.push((pf ? 'CPF' : 'CNPJ') + ' válido');
-    req('cep', 'CEP'); req('rua', 'Rua'); req('numero', 'Número'); req('bairro', 'Bairro'); req('municipio', 'Município'); req('uf', 'UF');
+    req('cep', 'CEP'); req('rua', 'Rua'); req('bairro', 'Bairro'); // número não é obrigatório: há contratos com endereço sem número req('municipio', 'Município'); req('uf', 'UF');
     if (d.cep && dig(d.cep).length !== 8) f.push('CEP com 8 números');
     req('instalacao', 'Número da instalação');
     if (!partes(d.dataContrato)) f.push('Data do contrato original');
@@ -186,19 +186,20 @@
     if ((m = /CNPJ[^\d]{0,25}(\d{2,3}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/i.exec(bloco)) || (m = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/.exec(bloco))) { d.pessoa = 'Pessoa jurídica'; d.documento = fmtCnpj(m[1]); }
     else if ((m = /CPF[^\d]{0,25}(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i.exec(bloco))) { d.pessoa = 'Pessoa física'; d.documento = fmtCpf(m[1]); }
     if (/pessoa\s+f[íi]sica/i.test(bloco)) d.pessoa = 'Pessoa física';
-    d.nome = (bloco.split(/,\s*(?:pessoa|inscrit|portador|brasileir)/i)[0] || '').replace(/^[^A-Za-zÀ-ú0-9]+/, '').replace(/^(o|a)\s+/i, '').trim();
+    d.nome = (bloco.split(/,\s*(?:pessoa|inscrit|portador|brasileir)/i)[0] || '').replace(/^[^A-Za-zÀ-ú0-9]+/, '').replace(/^(o|a)\s+/, '').trim();
     if ((m = /(?:\bRG\b|identidade)(?:\s*\(?RG\)?)?\s*(?:n[º°o]\.?)?\s*:?\s*((?:[A-Z]{2}[\s\-]?)?[\dxX][\dxX.\-\/]{4,16})/i.exec(bloco))) d.rg = m[1].trim();
     if ((m = /\b(solteir[oa]|casad[oa]|divorciad[oa]|vi[úu]v[oa]|separad[oa](?: judicialmente)?|em uni[ãa]o est[áa]vel)\b/i.exec(bloco))) { d.estadoCivil = m[1].toLowerCase(); d.genero = /a$/.test(m[1]) ? 'Feminino' : 'Masculino'; }
     if ((m = /\b(brasileir[oa]|estrangeir[oa])\b/i.exec(bloco))) d.nacionalidade = m[1].toLowerCase();
     if (d.estadoCivil && (m = new RegExp(escRe(d.estadoCivil) + '\\s*,\\s*([^,]{3,40}),', 'i').exec(bloco)) && !/inscrit|portador|cpf|rg/i.test(m[1])) d.profissao = m[1].trim().toLowerCase();
     if ((m = /CEP[:\s]*(\d{2}\.?\d{3}-?\d{2,3})\b/i.exec(bloco))) d.cep = fmtCep(m[1]); // com 7 dígitos fica como está no contrato
     // "com sede na cidade de X, Estado de Y, na RUA Z Nº 10, Ap 2, bairro B, CEP …"
-    if ((m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^;]+?)(?:,|\s)\s*n[º°o]\.?\s*([\w\/\-]+)\s*,?\s*(.*?)(?:,\s*)?bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco))) {
+    if ((m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^;]+?)(?:,|\s)\s*(?:\bn[º°]\.?|\bno\.)\s*([\w\/\-]+)\s*,?\s*(.*?)(?:,\s*)?bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco)) ||
+        (m = /cidade de\s+([^,]+?)\s*,\s*Estado d[eo]\s+([^,]+?)\s*,\s*(?:na|no|à)\s+([^;]+?)()()\s*,\s*bairro\s+([^,]+?)\s*,\s*CEP/i.exec(bloco))) { // o 2º formato é o endereço sem número
       d.municipio = m[1].replace(/ - /g, '-').trim(); var u = m[2].trim(), k = Object.keys(UFS).filter(function (x) { return x === u.toUpperCase() || UFS[x].toLowerCase() === u.toLowerCase(); })[0]; if (k) d.uf = k;
-      d.rua = m[3].trim(); d.numero = m[4].trim(); if (m[5] && m[5].trim().replace(/,$/, '')) d.complemento = m[5].trim().replace(/,$/, ''); d.bairro = m[6].trim();
+      d.rua = m[3].trim(); if (m[4]) d.numero = m[4].trim(); if (m[5] && m[5].trim().replace(/,$/, '')) d.complemento = m[5].trim().replace(/,$/, ''); d.bairro = m[6].trim();
     } else {
       var end = (/(?:com sede|residente e domiciliad[oa]|com endere[çc]o)\s+(?:na|no|à|em)\s+([^]*?)(?:,?\s*CEP|,\s*neste ato|,\s*doravante|$)/i.exec(bloco) || [])[1] || '';
-      if ((m = /n[º°o]\.?\s*([\w\/\-]+)/i.exec(end))) d.numero = m[1];
+      if ((m = /(?:\bn[º°]\.?|\bno\.)\s*([\w\/\-]+)/i.exec(end))) d.numero = m[1];
       if ((m = /bairro\s+([^,]+)/i.exec(end))) d.bairro = m[1].trim();
       if ((m = /cidade de\s+([^,\/]+)/i.exec(end))) d.municipio = m[1].trim();
       if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u2 = m[1].trim(), k2 = Object.keys(UFS).filter(function (x) { return x === u2.toUpperCase() || UFS[x].toLowerCase() === u2.toLowerCase(); })[0]; if (k2) d.uf = k2; }
