@@ -48,7 +48,7 @@
     var s = String(v || '').replace(/\s+/g, ' ').trim(); if (!s) return '';
     var cep = ''; s = s.replace(/[,–-]?\s*\bc\s?ep\s*:?\s*(\d{2})\.?\s?(\d{3})-?(\d{3})\b/i, function (x, a, b, c) { cep = a + b + '-' + c; return ''; });
     s = s.replace(/\s+n\s?(?:[º°∫]|o\.)\s*/gi, ', ').replace(/,\s*bairro\s+/gi, ', ').replace(/\bbairro\s+/gi, '')
-      .replace(/,\s*cidade\s+([^,]+?)\s*,\s*estado\s+([A-Za-z]{2})\b/i, ', $1/$2').replace(/,\s*cidade\s+/gi, ', ').replace(/,\s*estado\s+([A-Za-z]{2})\b/i, '/$1')
+      .replace(/,\s*munic[íi]pio\s+de\s+([^,]+?)\s*,\s*estado\s+de\s+Minas Gerais\b/i, ', $1/MG').replace(/,\s*cidade\s+([^,]+?)\s*,\s*estado\s+([A-Za-z]{2})\b/i, ', $1/$2').replace(/,\s*cidade\s+/gi, ', ').replace(/,\s*estado\s+([A-Za-z]{2})\b/i, '/$1')
       .replace(/\s*\/\s*/g, '/').replace(/,\s*Minas Gerais\b/i, '/MG').replace(/\s*,\s*/g, ', ').replace(/(,\s*)+/g, ', ').replace(/^[,\s]+|[,\s–-]+$/g, '');
     return (s + (cep ? ' – CEP ' + cep : '')).toUpperCase().replace(/ – CEP/, ' – CEP');
   }
@@ -213,6 +213,7 @@
     }
     // número da instalação: o que vem depois de "número de instalação" no Local de Instalação do contrato (senão, um 30xxxxxxxx)
     if ((m = /n[úu]mero de instala[çc][ãa]o\s*(?:n[º°o]\.?\s*)?(\d{8,14})/i.exec(t)) || (m = /\b(30\d{8})\b/.exec(t))) d.instalacao = m[1];
+    else if ((m = /n[úu]mero da unidade consumidora (?:é o |é |:)?\s*([\d.\-]{9,20})/i.exec(t))) d.instalacao = dig(m[1]); // "cujo o número da unidade consumidora é o 11.557.270.018-72"
     // data de assinatura: "Belo Horizonte/MG, 15 de setembro de 2026" (a última data por extenso antes do registro de assinaturas)
     var corpo = t.split(/Documento n[úu]mero #|Hash do documento original|\bAssinaturas [A-ZÁÉÍÓÚ]{3}/)[0];
     var datas = [], re = /(\d{1,2})\s*de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/gi;
