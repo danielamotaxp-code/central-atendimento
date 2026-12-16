@@ -205,7 +205,7 @@
       if ((m = /\/\s*([A-Z]{2})\b/.exec(end)) || (m = /Estado d[eo]\s+([A-Za-zÀ-ú ]+)/.exec(end))) { var u2 = m[1].trim(), k2 = Object.keys(UFS).filter(function (x) { return x === u2.toUpperCase() || UFS[x].toLowerCase() === u2.toLowerCase(); })[0]; if (k2) d.uf = k2; }
     }
     // endereço da usina: "Local de Instalação” significa o imóvel localizado na …"
-    if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = fmtEndUsina(m[1].replace(/\s+,/g, ',').trim());
+    if ((m = /Local de Instala[çc][ãa]o\s*[”"]?\s*significa o im[óo]vel localizad[oa] n[ao]\s+(.{10,300}?)(?:\s+de acordo com|,\s*conforme|,?\s*instala[çc][ãa]o\s*:|\.\s)/i.exec(t)) || (m = /(?:localizad[ao]|situad[ao])\s+(?:na|no|em|à)\s+([^;]{10,200}?)(?:;|\.\s|\s\(|,\s*(?:doravante|registrad|de acordo))/i.exec(t))) d.enderecoUsina = fmtEndUsina(m[1].replace(/\s+,/g, ',').trim());
     // espaço no meio do nome da cidade ("Jaboti catubas", "Sã o José"): usa a grafia da cidade da usina quando é a mesma cidade
     if (d.municipio && /\s/.test(d.municipio) && t) {
       var junto = d.municipio.replace(/\s+/g, '').toLowerCase(), cands = t.match(/cidade\s+(?:de\s+)?([A-Za-zÀ-ú' \-]{3,40}?)\s*,\s*estado/gi) || [];
