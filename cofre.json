@@ -91,7 +91,9 @@
       "salt": "4SAN/brAsUDf9LXhdo+0ag==",
       "iv": "G1WQmlh6888NXS+O",
       "chave": "zRRRxvE53cPGB2R6wWIm2FugfJaYa2iEBoMv2+FCy8GMqfg/D0sSKbNauSyEvD/g",
-      "senhaPadrao": true
+      "senhaPadrao": true,
+      "senhaVista": "iA+YcEZdOkONuXikuaQvUzBaRBbqVTRPzMMYWxu0Zl5KRjeinVvqGL4zLdAh1ilk2OFiIXnm3DQBna/wiYe7WpBxogJv4gEKoZox+pM700FgBr6Vy3R0H+E8CWDeDXye550tVdw00GZ7nTSmESKLe/p+AqHizwreN/p7hc1icFPiVY9y1owFjqTKo8vg3UWUNAmL2DZmqQtv7dtsav3jwYD4zEUu5T92p+FT8sO+iHLlh3vY5zcJDOlsXGWt3iaglZwpIbRsMAlM2zqhXncHs1eV+WmxNFAnNwOdBZiNW99fXvsBcXZaG6/QE5XcU1S7+q0vL5F5/GMfGZu49orAfw==",
+      "senhaVistaDe": "4SAN/brAsUDf9LXhdo+0ag=="
     },
     "joao": {
       "nome": "João",
@@ -118,6 +120,6 @@
   },
   "versao": 2,
   "plataforma": "plataforma",
-  "atualizadoEm": "2026-12-04T17:54:49.849Z",
+  "atualizadoEm": "2026-12-17T14:35:51.276Z",
   "senhasPub": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtLUHoQQF7xoPwJST+kVf6/SlvbcAQoWkLRK9CV/C+LgO1vrlQ+1ltPOM02tKTOnZP+Pn7vQBo9HwxckAObMgomtJl0J96BBN2KSKoqx1fPnQ9w+zB8Q/OYv/76Bp3W/N/DGcr4f4O2fDpqXrCHAvhLhJazYUAwaSy8vWWI4vODzr5rzsbUQWa1pENA/nj52bGgqjHAXVnyesdnWqUY0IFPMcF1lkusOWNmuszbQNNGJ2UbWxwP+39BigSSWs0mi7WL6+ekklZ8g+L8pUA7klSiosdskQzNULj5i28Fy4dK91O4jFenX37n1ERkw1Vb1smh5tE1TV4sald0eMuS81vwIDAQAB"
 }
