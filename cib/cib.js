@@ -46,13 +46,15 @@
   // colunas reconhecidas (ordem de pagamento da WattWise, relatório de usinas do Origem ou outra planilha parecida)
   var COLS = {
     inst: [/^instala|^num.*instala|^n.? ?instala/],
-    uc: [/^unidade ?consumidora$|^uc$/],
+    uc: [/^unidade ?consumidora$|^uc$|^n.? ?unidade ?consumidora$/],
     gerador: [/^nome ?gerador$|^gerador$|^nomeusina$|^nome ?usina$/, /^nome$/],
     razao: [/^razao ?social$/],
     doc: [/^cnpj$|^cpf ?\/? ?cnpj$|^cpf$|^documento$/],
     sigla: [/^sigla$/],
     conexao: [/^tipo ?conex/],
     status: [/^status ?contrato$|^statuscontrato$/],
+    statusUsina: [/^status$/],
+    apelido: [/^apelido/],
     periodo: [/^periodo$|^mes$|^mes de referencia$/],
     endereco: [/^endereco ?completo$/, /^endereco$|^logradouro$|^rua$/],
     numero: [/^numero$|^n.?$/],
@@ -63,6 +65,7 @@
     cep: [/^cep$/]
   };
   var STATUS_ATIVO = /^(conectado|em processo de desconexao)$/;
+  var STATUS_FORA = /^(cancelado|desconectado)$/; // planilha de contratos das usinas (WattWise): ficam de fora só os cancelados e desconectados
 
   // lê a planilha e devolve as usinas (uma por instalação), sem repetir
   function lerGeradores(bytes, nome) {
@@ -72,10 +75,12 @@
       Object.keys(COLS).forEach(function (k) { COLS[k].some(function (re) { var j = cab.findIndex(function (c) { return re.test(c); }); if (j >= 0) { mc[k] = j; return true; } return false; }); });
       if (mc.inst != null && (mc.gerador != null || mc.razao != null)) { h = i; mapa = mc; break; }
     }
-    if (h < 0) throw new Error('Não achei as colunas de instalação e de gerador nessa planilha. Use a ordem de pagamento (WattWise) ou o relatório completo de usinas do Origem (WeGen e SmartBen).');
+    if (h < 0) throw new Error('Não achei as colunas de instalação e de gerador nessa planilha. Use a planilha de contratos das usinas (gerador_….xlsx, WattWise) ou o relatório completo de usinas do Origem (WeGen e SmartBen).');
     var g = function (l, k) { return mapa[k] == null ? '' : String(l[mapa[k]] == null ? '' : l[mapa[k]]).trim(); };
     var linhas = m.slice(h + 1).filter(function (l) { return l && /^\d{9,}$/.test(dig(g(l, 'inst'))) && !/^9+$/.test(dig(g(l, 'inst'))); });
-    var tipo = mapa.periodo != null ? 'ordem' : mapa.status != null ? 'usinas' : 'outra';
+    var tipo = mapa.periodo != null ? 'ordem' : mapa.status != null ? 'usinas' : (mapa.statusUsina != null && mapa.apelido != null) ? 'contratos' : 'outra';
+    // planilha de contratos das usinas (wattwise.app.br → Gerador → relatório gerador_….xlsx): todas menos canceladas e desconectadas (e a linha de teste 123456789)
+    if (tipo === 'contratos') linhas = linhas.filter(function (l) { return !STATUS_FORA.test(N(g(l, 'statusUsina'))) && dig(g(l, 'inst')) !== '123456789'; });
     // relatório de usinas: só Conectado e Em processo de desconexão (como em Faturas e Contratos)
     if (tipo === 'usinas') linhas = linhas.filter(function (l) { return STATUS_ATIVO.test(N(g(l, 'status'))); });
     // ordem de pagamento: usinas dos 2 meses mais recentes; de cada instalação fica a linha mais nova
@@ -191,7 +196,7 @@
   var EMP = {
     wegen: { nome: 'WeGen', sistema: 'Origem', entrada: 'relatório completo de usinas do Origem' },
     smartben: { nome: 'SmartBen', sistema: 'Origem', entrada: 'relatório completo de usinas do Origem' },
-    wattwise: { nome: 'WattWise', sistema: 'wattwise.app.br', entrada: 'ordem de pagamento' }
+    wattwise: { nome: 'WattWise', sistema: 'wattwise.app.br', entrada: 'planilha de contratos das usinas' }
   };
   var REPO = 'danielamotaxp-code/central-atendimento-dados', PASTA = 'cib', ABA = 'CIB dos Geradores';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -359,7 +364,7 @@
 
   /* ---------- tela ---------- */
   function ondePegar() {
-    if (emp === 'wattwise') return '<ol><li>No sistema da WattWise (<b>wattwise.app.br</b>), menu da esquerda: <b>Gerador → Ordem de pagamento</b>.</li><li>Desça até o fim da lista. Não precisa filtrar nada (todos os status, todos os geradores, datas em branco).</li><li>Clique em <b>Gerar relatório</b>. Baixa o arquivo <b>ordemPagamento_….xlsx</b>.</li><li>Envie aqui o arquivo como ele baixou. Entram as usinas que aparecem nos <b>2 meses mais recentes</b> da ordem de pagamento.</li></ol>';
+    if (emp === 'wattwise') return '<ol><li>No sistema da WattWise (<b>wattwise.app.br</b>), menu da esquerda: <b>Cadastro → GD → Contrato Gerador</b> (lista de geradores).</li><li>Sem filtro, desça até o fim da lista e clique em <b>Gerar relatório</b>. Baixa o arquivo <b>gerador_….xlsx</b> (planilha de contratos das usinas).</li><li>Envie aqui o arquivo como ele baixou. Entram todas as usinas, <b>menos as canceladas e desconectadas</b>.</li></ol><p class="cib-dica">A ordem de pagamento (ordemPagamento_….xlsx) também continua sendo aceita.</p>';
     return '<ol><li>No <b>Origem</b> da ' + EMP[emp].nome + ', gere o relatório <b>completo de usinas</b> (baixa <b>RelatorioUsinas-completo<i>dd-mm-aaaa</i>.xls</b>).</li><li>Envie aqui o arquivo como ele baixou. Entram as usinas <b>Conectadas</b> e <b>Em processo de desconexão</b>.</li></ol>';
   }
   // explicação: o documento CIB_geradores.docx da Daniela, igual (mesmo texto e mesmos links), e depois como preencher a planilha
@@ -398,7 +403,7 @@
     var gers = {}; lido.usinas.forEach(function (u) { gers[N(u.gerador)] = 1; });
     var reg = registro[emp];
     el.innerHTML = '<p class="note" style="margin-top:10px">Lido: <b>' + esc(lido.arquivo) + '</b> — <b>' + lido.usinas.length + '</b> usina(s) de <b>' + Object.keys(gers).length + '</b> gerador(es)' +
-      (lido.tipo === 'ordem' ? ' (meses mais recentes da ordem de pagamento)' : lido.tipo === 'usinas' ? ' (Conectadas e Em processo de desconexão)' : '') + '.' +
+      (lido.tipo === 'ordem' ? ' (meses mais recentes da ordem de pagamento)' : lido.tipo === 'usinas' ? ' (Conectadas e Em processo de desconexão)' : lido.tipo === 'contratos' ? ' (todas as usinas da planilha de contratos, menos canceladas e desconectadas)' : '') + '.' +
       (lido.temEndereco ? '' : ' Essa planilha não tem endereço: as colunas de endereço vêm em branco para vocês completarem.') + '</p>' +
       '<div class="vs-linha" style="margin-top:8px"><button class="btn" id="cGerar"' + (ocupado ? ' disabled' : '') + '>' + (reg ? 'Acrescentar as usinas novas (Google e Excel)' : 'Criar a planilha (Google e Excel)') + '</button>' +
       (reg ? '<button class="btn ghost" id="cNova"' + (ocupado ? ' disabled' : '') + ' title="Cria outra planilha do Google. O CIB de cada gerador vem da planilha atual, para não gerar um CIB novo para quem já tem.">Gerar uma planilha nova (traz os CIBs da atual)</button>' : '') +
